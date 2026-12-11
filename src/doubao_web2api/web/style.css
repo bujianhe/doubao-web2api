@@ -50,8 +50,7 @@ body {
 .top-actions input:focus { border-color: var(--accent); background: #fff; }
 
 .tabs {
-  display: flex; gap: 6px; padding: 14px 28px 0;
-  max-width: 1280px; margin: 0 auto;
+  display: flex; gap: 6px; padding: 14px 32px 0;
 }
 .tab-btn {
   border: none; background: transparent; padding: 9px 16px;
@@ -60,7 +59,7 @@ body {
 .tab-btn:hover { background: #eceef2; color: var(--text); }
 .tab-btn.active { background: var(--card); color: var(--text); box-shadow: var(--shadow); font-weight: 600; }
 
-main { max-width: 1280px; margin: 0 auto; padding: 18px 28px 60px; }
+main { padding: 18px 32px 60px; }
 .tab { display: none; }
 .tab.active { display: block; }
 
