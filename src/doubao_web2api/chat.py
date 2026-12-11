@@ -51,15 +51,27 @@ def login_button(page: Page) -> Locator:
     return page.get_by_role("button", name="登录", exact=True)
 
 
-def is_logged_in(page: Page) -> bool:
-    try:
-        button = login_button(page)
-        if button.count() and button.first.is_visible():
-            return False
-    except Exception:
-        pass
-    text = body_text(page)
-    return not any(marker in text for marker in ("扫码登录", "手机号登录", "飞书一键登录"))
+def is_logged_in(page: Page, checks: int = 3, delay: float = 1.0) -> bool:
+    """Check twice with a delay; the header renders late on cold loads."""
+    results: list[bool] = []
+    for index in range(checks):
+        try:
+            button = login_button(page)
+            if button.count() and button.first.is_visible():
+                results.append(False)
+            else:
+                text = body_text(page)
+                results.append(
+                    not any(
+                        marker in text
+                        for marker in ("扫码登录", "手机号登录", "飞书一键登录")
+                    )
+                )
+        except Exception:
+            results.append(False)
+        if index < checks - 1:
+            page.wait_for_timeout(delay * 1000)
+    return all(results)
 
 
 def ensure_logged_in(page: Page) -> None:
@@ -145,3 +157,47 @@ def wait_for(
         ensure_ready(page)
         page.wait_for_timeout(interval * 1000)
     raise GenerationTimeout(f"等待{description}超时")
+
+
+LOGIN_PANEL_MARKERS = ("扫码登录", "手机号登录", "飞书一键登录", "二维码")
+
+
+def open_login_panel(page: Page, attempts: int = 3) -> bool:
+    """Click the header login button and confirm the QR panel is visible."""
+    for _ in range(attempts):
+        try:
+            login_button(page).click(force=True, timeout=5000)
+        except Exception:
+            try:
+                page.mouse.click(1382, 27)
+            except Exception:
+                pass
+        page.wait_for_timeout(2000)
+        if any(marker in body_text(page) for marker in LOGIN_PANEL_MARKERS):
+            # The agreement checkbox is a custom circle left of the label.
+            try:
+                label = page.get_by_text("已阅读并同意", exact=False).first
+                box = label.bounding_box()
+                if box:
+                    page.mouse.click(box["x"] - 20, box["y"] + box["height"] / 2)
+                    page.wait_for_timeout(500)
+            except Exception:
+                pass
+            return True
+        page.wait_for_timeout(1000)
+    return False
+
+
+def refresh_qr_if_expired(page: Page) -> bool:
+    text = body_text(page)
+    if not any(marker in text for marker in ("已失效", "已过期", "点击刷新", "重新获取")):
+        return False
+    for label in ("刷新", "点击刷新", "重新获取"):
+        try:
+            locator = page.get_by_text(label, exact=True).first
+            if locator.count() and locator.is_visible():
+                locator.click(timeout=2000)
+                return True
+        except Exception:
+            continue
+    return False

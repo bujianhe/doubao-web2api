@@ -29,7 +29,8 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8787
     account: str | None = None
-    max_parallel: int = 1
+    tabs_per_account: int = 2
+    max_parallel: int = 0
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -62,8 +63,10 @@ class Settings:
             settings.port = int(os.environ["DOUBAO_WEB2API_PORT"])
         if os.environ.get("DOUBAO_ACCOUNT"):
             settings.account = os.environ["DOUBAO_ACCOUNT"]
+        if os.environ.get("DOUBAO_TABS_PER_ACCOUNT"):
+            settings.tabs_per_account = max(1, int(os.environ["DOUBAO_TABS_PER_ACCOUNT"]))
         if os.environ.get("DOUBAO_MAX_PARALLEL"):
-            settings.max_parallel = max(1, int(os.environ["DOUBAO_MAX_PARALLEL"]))
+            settings.max_parallel = max(0, int(os.environ["DOUBAO_MAX_PARALLEL"]))
         return settings
 
     def prepare(self) -> None:

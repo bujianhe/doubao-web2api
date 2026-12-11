@@ -43,6 +43,8 @@ def launch_context(playwright: Playwright, settings: Settings, mode: str | None 
     ]
     if mode == "offscreen":
         args += ["--window-size=1440,900", "--window-position=-2000,-2000"]
+    elif mode == "headed":
+        args += ["--window-size=1200,800", "--window-position=120,80"]
 
     executable = resolve_chrome_executable(settings.chrome_executable)
     try:

@@ -74,7 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="doubao-web2api",
         description="Local OpenAI-style API for Doubao web image and video generation",
-        version="0.2.0",
+        version="0.3.0",
         lifespan=lifespan,
     )
     app.add_middleware(
@@ -104,7 +104,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "profile": str(settings.profile_dir),
             "mode": settings.mode,
             "accounts": len(manager.store.list()),
-            "max_parallel": settings.max_parallel,
+            "tabs_per_account": manager.tabs_per_account,
+            "max_parallel": manager.max_parallel,
         }
 
     @app.get("/v1/accounts", dependencies=[Depends(verify_token)])

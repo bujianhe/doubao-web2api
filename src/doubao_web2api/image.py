@@ -80,6 +80,56 @@ def _wait_for_images(page: Page, settings: Settings, timeout: float) -> list[str
     raise GenerationTimeout("等待图片生成超时")
 
 
+def _generate_image_on_page(
+    page: Page,
+    context,
+    settings: Settings,
+    prompt: str,
+    *,
+    size: str | None,
+    account: str | None,
+    task_id: str,
+    out_dir: Path,
+    progress: Progress,
+) -> ImageResult:
+    progress("打开豆包")
+    open_chat(page)
+    ensure_logged_in(page)
+    ensure_no_captcha(page)
+
+    progress("选择图片生成")
+    start_new_chat(page)
+    select_skill(page, "图片生成")
+
+    text = f"{prompt}，{size}" if size else prompt
+    progress("发送提示词")
+    send_message(page, text)
+
+    progress("生成中")
+    urls = _wait_for_images(page, settings, timeout=settings.timeout)
+
+    progress("下载图片")
+    files: list[Path] = []
+    for index, url in enumerate(urls, start=1):
+        target = download(context, url, out_dir / f"image-{index}.png")
+        files.append(target)
+
+    metadata = {
+        "task_id": task_id,
+        "kind": "image",
+        "provider": "doubao-web",
+        "account": account,
+        "prompt": prompt,
+        "size": size,
+        "files": [path.name for path in files],
+        "source_urls": urls,
+        "watermark": True,
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
+    write_metadata(out_dir, metadata)
+    return ImageResult(task_id, out_dir, files, urls, metadata)
+
+
 def generate_image(
     settings: Settings,
     prompt: str,
@@ -89,48 +139,23 @@ def generate_image(
     task_id: str | None = None,
     on_progress: Progress | None = None,
     mode: str | None = None,
+    page: Page | None = None,
 ) -> ImageResult:
     settings.prepare()
     progress = on_progress or _noop
     task_id = task_id or new_task_id("image")
     out_dir = settings.task_dir(task_id)
+    kwargs = dict(
+        size=size,
+        account=account,
+        task_id=task_id,
+        out_dir=out_dir,
+        progress=progress,
+    )
+
+    if page is not None:
+        return _generate_image_on_page(page, page.context, settings, prompt, **kwargs)
 
     with browser_context(settings, mode=mode) as context:
         page = context.pages[0] if context.pages else context.new_page()
-
-        progress("打开豆包")
-        open_chat(page)
-        ensure_logged_in(page)
-        ensure_no_captcha(page)
-
-        progress("选择图片生成")
-        start_new_chat(page)
-        select_skill(page, "图片生成")
-
-        text = f"{prompt}，{size}" if size else prompt
-        progress("发送提示词")
-        send_message(page, text)
-
-        progress("生成中")
-        urls = _wait_for_images(page, settings, timeout=settings.timeout)
-
-        progress("下载图片")
-        files: list[Path] = []
-        for index, url in enumerate(urls, start=1):
-            target = download(context, url, out_dir / f"image-{index}.png")
-            files.append(target)
-
-        metadata = {
-            "task_id": task_id,
-            "kind": "image",
-            "provider": "doubao-web",
-            "account": account,
-            "prompt": prompt,
-            "size": size,
-            "files": [path.name for path in files],
-            "source_urls": urls,
-            "watermark": True,
-            "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        }
-        write_metadata(out_dir, metadata)
-        return ImageResult(task_id, out_dir, files, urls, metadata)
+        return _generate_image_on_page(page, context, settings, prompt, **kwargs)

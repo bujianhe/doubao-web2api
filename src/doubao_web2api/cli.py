@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -9,7 +10,7 @@ from typing import Any, Callable
 
 from .accounts import Account, AccountStore, next_midnight
 from .browser import browser_context
-from .chat import is_logged_in, open_chat
+from .chat import is_logged_in, open_chat, open_login_panel, refresh_qr_if_expired
 from .config import Settings
 from .errors import AccountUnavailable, DoubaoWebError, LoginRequired, QuotaExceeded
 from .image import generate_image
@@ -26,8 +27,10 @@ def _settings(args: argparse.Namespace) -> Settings:
         settings.output_dir = Path(args.out).expanduser()
     if getattr(args, "mode", None):
         settings.mode = args.mode
-    if getattr(args, "max_parallel", None):
-        settings.max_parallel = max(1, args.max_parallel)
+    if getattr(args, "tabs_per_account", None):
+        settings.tabs_per_account = max(1, args.tabs_per_account)
+    if getattr(args, "max_parallel", None) is not None:
+        settings.max_parallel = max(0, args.max_parallel)
     return settings
 
 
@@ -104,24 +107,38 @@ def cmd_login(args: argparse.Namespace) -> int:
     with browser_context(settings.with_profile(account.profile_path), mode="headed") as context:
         page = context.pages[0] if context.pages else context.new_page()
         open_chat(page)
+        try:
+            page.bring_to_front()
+        except Exception:
+            pass
+        if sys.platform == "darwin":
+            subprocess.run(
+                ["osascript", "-e", 'tell application "Google Chrome" to activate'],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        page.screenshot(path="/tmp/doubao-login-window.png")
+        print("登录窗口截图: /tmp/doubao-login-window.png", flush=True)
         if is_logged_in(page):
             store.mark_active(name)
             print(f"账号 {name} 已登录，无需扫码。")
             return 0
-        try:
-            page.get_by_role("button", name="登录", exact=True).click(timeout=5000)
-        except Exception:
-            pass
+        panel = open_login_panel(page)
+        page.screenshot(path="/tmp/doubao-login-window.png")
+        print(f"登录面板已打开: {panel}", flush=True)
         print(
-            f"请在弹出的 Chrome 窗口中勾选协议并扫码登录账号 {name}（最多等待 5 分钟）...",
+            f"请在弹出的 Chrome 窗口中勾选协议并扫码登录账号 {name}（最多等待 10 分钟）...",
             flush=True,
         )
-        deadline = time.monotonic() + 300
+        deadline = time.monotonic() + 600
         while time.monotonic() < deadline:
             if is_logged_in(page):
                 store.mark_active(name)
                 print(f"账号 {name} 登录成功，登录态已保存。")
                 return 0
+            if refresh_qr_if_expired(page):
+                print("二维码已刷新，请重新扫码。", flush=True)
             page.wait_for_timeout(2000)
         print("登录超时，请重新运行 `doubao-web2api login`。", file=sys.stderr)
         return 1
@@ -264,7 +281,8 @@ def build_parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="启动本地 HTTP 服务")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8787)
-    serve.add_argument("--max-parallel", type=int, default=1, help="同时运行的任务数，默认 1（串行）")
+    serve.add_argument("--tabs-per-account", type=int, default=None, help="同账号并行 tab 数，默认 2；1 为串行")
+    serve.add_argument("--max-parallel", type=int, default=None, help="全局并发上限，默认按账号数自动计算")
     serve.add_argument("--out", help="输出目录")
     serve.add_argument("--profile", help="直接指定 Chrome profile（单账号模式）")
     serve.add_argument("--mode", choices=["headed", "offscreen", "headless"])

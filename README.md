@@ -18,7 +18,8 @@ doubao-web2api serve          # 启动本地 OpenAI 风格接口
 - CLI：`login` / `status` / `image` / `video` / `serve`
 - Python 库：`generate_image()` / `generate_video()`
 - 多账号：每个账号独立 Chrome profile，支持手动指定或自动选择
-- 并发可配：默认串行（`max_parallel=1`），可调到 2–3
+- 同账号并行：一个 Chrome、多个 tab，`tabs_per_account` 默认 2（1 = 串行）
+- 全局并发可配：`max_parallel` 默认按「账号数 × tabs」自动计算
 - 登录态持久化，扫码一次可复用数周
 - 每次生成输出一个目录：媒体文件 + `metadata.json`
 
@@ -92,6 +93,25 @@ doubao-web2api video "程序员深夜在办公室" --account personal
 ```
 
 不传 `--account` 时自动选择可用账号（未冷却、未失效、最久未使用）。某个账号额度用完会冷却到次日 0 点，并自动切换下一个。
+
+### 同账号并行
+
+一个账号对应一个 Chrome 实例；同一个账号的多个任务会在该 Chrome 里各开一个 tab，共享登录态：
+
+```bash
+doubao-web2api serve --tabs-per-account 2   # 默认 2
+doubao-web2api serve --tabs-per-account 1   # 串行
+```
+
+结构：
+
+```
+账号 A ── Chrome A（profile A）
+           ├── tab 1 → 任务 1
+           └── tab 2 → 任务 2
+```
+
+`tabs_per_account` 控制同账号并发数；`max_parallel` 是全局上限，默认等于「账号数 × tabs_per_account」。
 
 ### 2. 命令行生成
 
@@ -232,7 +252,8 @@ Authorization: Bearer <token>
 | `DOUBAO_HOME` | `~/.doubao-web2api` | 配置、账号注册表和 profile 根目录 |
 | `DOUBAO_PROFILE` | `~/.doubao-web2api/profile` | 单账号模式：直接指定 Chrome profile |
 | `DOUBAO_ACCOUNT` | 空 | 默认账号名（HTTP/CLI 未显式指定时使用） |
-| `DOUBAO_MAX_PARALLEL` | `1` | 同时运行的任务数，默认串行 |
+| `DOUBAO_TABS_PER_ACCOUNT` | `2` | 同账号并行 tab 数，1 为串行 |
+| `DOUBAO_MAX_PARALLEL` | 自动 | 全局并发上限，默认「账号数 × tabs_per_account」 |
 | `DOUBAO_OUTPUT` | `./output` | 产物根目录 |
 | `DOUBAO_MODE` | `offscreen` | `headed` / `offscreen` / `headless` |
 | `DOUBAO_CHROME` | 自动探测 | Chrome 可执行文件路径 |
@@ -250,8 +271,9 @@ Authorization: Bearer <token>
 - **额度**：消耗豆包账号的每日免费额度，具体次数以豆包页面为准。
 - **耗时**：视频约 5–10 分钟，图片约 30 秒。
 - **人机验证**：偶发会弹图片选择类验证。程序会抛 `VerificationRequired`，用 `--mode headed` 手动过一次即可。
-- **并发**：默认同一时间只跑一个任务。`max_parallel` 可以调到 2–3，每个并发任务使用不同账号；同一账号仍串行，避免 Chrome profile 冲突。
+- **并发模型**：每个账号一个常驻 Chrome，同账号任务各开一个 tab；`tabs_per_account=1` 即串行。并行会同时占用更多内存，也更容易触发风控。
 - **多账号风控**：多账号自动化比单账号更容易触发风控，建议控制账号数量和频率。
+- **不要用普通 Chrome 打开自动化 profile**：Playwright 的 Cookie 加密方式和普通 Chrome 不一致，混用会导致登录态失效。所有自动化（登录、生成）都必须通过本项目启动的 Playwright 浏览器。
 - **登录态**：二维码会过期；`login` 命令会等待最多 5 分钟。
 
 ## 风险提示

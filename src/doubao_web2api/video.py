@@ -160,6 +160,87 @@ def _wait_for_media_url(captured: list[str], page: Page, timeout: float) -> str:
     raise GenerationTimeout("视频已生成，但没有捕获到下载地址")
 
 
+def _generate_video_on_page(
+    page: Page,
+    context,
+    settings: Settings,
+    prompt: str,
+    *,
+    duration: int,
+    ratio: str,
+    model: str,
+    frames: list[Path],
+    account: str | None,
+    task_id: str,
+    out_dir: Path,
+    progress: Progress,
+) -> VideoResult:
+    captured: list[str] = []
+    page.on(
+        "response",
+        lambda r: captured.append(r.url) if is_video_media_url(r.url) else None,
+    )
+
+    progress("打开豆包")
+    open_chat(page)
+    ensure_logged_in(page)
+    ensure_no_captcha(page)
+
+    progress("选择视频生成")
+    start_new_chat(page)
+    select_skill(page, "视频生成")
+
+    if frames:
+        progress("上传首尾帧")
+        _upload_frames(page, frames)
+
+    text = _augment_prompt(prompt, duration, ratio)
+    progress("发送提示词")
+    send_message(page, text)
+
+    progress("等待参数确认")
+    body = _wait_for_parameter_confirmation(page, settings, progress)
+    if is_video_confirmation(body) and not is_video_done(body):
+        progress("确认参数")
+        send_message(page, CONFIRM_TEXT)
+    else:
+        raise_for_reported_failure(body, kind="视频")
+
+    progress("生成中")
+    body = wait_for(
+        page,
+        lambda t: is_video_done(t) or "生成失败" in t or "额度已用完" in t,
+        timeout=settings.timeout,
+        interval=settings.poll_interval,
+        description="视频生成",
+    )
+    raise_for_reported_failure(body, kind="视频")
+
+    progress("下载视频")
+    _play_video_card(page)
+    url = _wait_for_media_url(captured, page, timeout=90)
+    target = download(context, url, out_dir / "video.mp4")
+
+    metadata = {
+        "task_id": task_id,
+        "kind": "video",
+        "provider": "doubao-web",
+        "account": account,
+        "prompt": prompt,
+        "model": model,
+        "duration": duration,
+        "ratio": ratio,
+        "file": target.name,
+        "first_frame": frames[0].name if frames else None,
+        "last_frame": frames[1].name if len(frames) > 1 else None,
+        "source_url": url,
+        "watermark": True,
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
+    write_metadata(out_dir, metadata)
+    return VideoResult(task_id, out_dir, target, url, metadata)
+
+
 def generate_video(
     settings: Settings,
     prompt: str,
@@ -173,76 +254,27 @@ def generate_video(
     task_id: str | None = None,
     on_progress: Progress | None = None,
     mode: str | None = None,
+    page: Page | None = None,
 ) -> VideoResult:
     settings.prepare()
     progress = on_progress or _noop
     task_id = task_id or new_task_id("video")
     out_dir = settings.task_dir(task_id)
     frames = normalize_frames(first_frame, last_frame)
+    kwargs = dict(
+        duration=duration,
+        ratio=ratio,
+        model=model,
+        frames=frames,
+        account=account,
+        task_id=task_id,
+        out_dir=out_dir,
+        progress=progress,
+    )
+
+    if page is not None:
+        return _generate_video_on_page(page, page.context, settings, prompt, **kwargs)
 
     with browser_context(settings, mode=mode) as context:
         page = context.pages[0] if context.pages else context.new_page()
-        captured: list[str] = []
-        page.on(
-            "response",
-            lambda r: captured.append(r.url) if is_video_media_url(r.url) else None,
-        )
-
-        progress("打开豆包")
-        open_chat(page)
-        ensure_logged_in(page)
-        ensure_no_captcha(page)
-
-        progress("选择视频生成")
-        start_new_chat(page)
-        select_skill(page, "视频生成")
-
-        if frames:
-            progress("上传首尾帧")
-            _upload_frames(page, frames)
-
-        text = _augment_prompt(prompt, duration, ratio)
-        progress("发送提示词")
-        send_message(page, text)
-
-        progress("等待参数确认")
-        body = _wait_for_parameter_confirmation(page, settings, progress)
-        if is_video_confirmation(body) and not is_video_done(body):
-            progress("确认参数")
-            send_message(page, CONFIRM_TEXT)
-        else:
-            raise_for_reported_failure(body, kind="视频")
-
-        progress("生成中")
-        body = wait_for(
-            page,
-            lambda t: is_video_done(t) or "生成失败" in t or "额度已用完" in t,
-            timeout=settings.timeout,
-            interval=settings.poll_interval,
-            description="视频生成",
-        )
-        raise_for_reported_failure(body, kind="视频")
-
-        progress("下载视频")
-        _play_video_card(page)
-        url = _wait_for_media_url(captured, page, timeout=90)
-        target = download(context, url, out_dir / "video.mp4")
-
-        metadata = {
-            "task_id": task_id,
-            "kind": "video",
-            "provider": "doubao-web",
-            "account": account,
-            "prompt": prompt,
-            "model": model,
-            "duration": duration,
-            "ratio": ratio,
-            "file": target.name,
-            "first_frame": frames[0].name if frames else None,
-            "last_frame": frames[1].name if len(frames) > 1 else None,
-            "source_url": url,
-            "watermark": True,
-            "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        }
-        write_metadata(out_dir, metadata)
-        return VideoResult(task_id, out_dir, target, url, metadata)
+        return _generate_video_on_page(page, context, settings, prompt, **kwargs)

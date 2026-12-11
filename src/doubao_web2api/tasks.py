@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .accounts import Account, AccountStore, next_midnight
+from .browser_pool import BrowserPool
 from .config import Settings
 from .download import new_task_id
 from .errors import AccountUnavailable, DoubaoWebError, LoginRequired, QuotaExceeded
@@ -53,23 +54,32 @@ class Task:
 
 
 class TaskManager:
-    """Queue with configurable parallelism; one Chrome profile per account."""
+    """Queue with configurable parallelism.
+
+    Each account owns one persistent Chrome; ``tabs_per_account`` controls how
+    many tabs (concurrent tasks) that browser can serve.
+    """
 
     def __init__(self, settings: Settings):
         self.settings = settings
         self.store = AccountStore(settings.home)
         if not self.store.list():
             self.store.ensure("default")
+        self.pool = BrowserPool(settings)
+        self.tabs_per_account = max(1, int(settings.tabs_per_account))
+        accounts = self.store.list()
+        self.max_parallel = settings.max_parallel or max(
+            1, len(accounts) * self.tabs_per_account
+        )
         self._tasks: dict[str, Task] = {}
         self._lock = threading.Lock()
         self._queue: queue.Queue[str] = queue.Queue()
         self._stop = threading.Event()
-        self._account_locks: dict[str, threading.Lock] = {}
-        self._locks_guard = threading.Lock()
-        workers = max(1, int(settings.max_parallel))
+        self._account_sems: dict[str, threading.Semaphore] = {}
+        self._sems_guard = threading.Lock()
         self._threads = [
             threading.Thread(target=self._run, name=f"doubao-worker-{index}", daemon=True)
-            for index in range(workers)
+            for index in range(self.max_parallel)
         ]
 
     def start(self) -> None:
@@ -79,6 +89,9 @@ class TaskManager:
 
     def stop(self) -> None:
         self._stop.set()
+        for thread in self._threads:
+            thread.join(timeout=5)
+        self.pool.stop_all()
 
     def submit(
         self,
@@ -91,7 +104,9 @@ class TaskManager:
             raise ValueError(f"unsupported kind: {kind}")
         account = account or self.settings.account
         if account and self.store.get(account) is None:
-            raise ValueError(f"未知账号: {account}。先运行 `doubao-web2api login --account {account}`")
+            raise ValueError(
+                f"未知账号: {account}。先运行 `doubao-web2api login --account {account}`"
+            )
         task = Task(
             id=new_task_id(kind),
             kind=kind,
@@ -110,7 +125,9 @@ class TaskManager:
 
     def list(self) -> list[Task]:
         with self._lock:
-            return sorted(self._tasks.values(), key=lambda item: item.created_at, reverse=True)
+            return sorted(
+                self._tasks.values(), key=lambda item: item.created_at, reverse=True
+            )
 
     def wait(self, task_id: str, timeout: float | None = None) -> Task | None:
         task = self.get(task_id)
@@ -121,28 +138,28 @@ class TaskManager:
     def _progress(self, task: Task, message: str) -> None:
         task.progress = message
 
-    def _account_lock(self, name: str) -> threading.Lock:
-        with self._locks_guard:
-            lock = self._account_locks.get(name)
-            if lock is None:
-                lock = threading.Lock()
-                self._account_locks[name] = lock
-            return lock
+    def _account_sem(self, name: str) -> threading.Semaphore:
+        with self._sems_guard:
+            sem = self._account_sems.get(name)
+            if sem is None:
+                sem = threading.Semaphore(self.tabs_per_account)
+                self._account_sems[name] = sem
+            return sem
 
     def _acquire(
         self, task: Task
-    ) -> tuple[Account | None, threading.Lock | None, str | None]:
+    ) -> tuple[Account | None, threading.Semaphore | None, str | None]:
         if task.account:
             account = self.store.get(task.account)
             if account is None:
                 return None, None, f"未知账号: {task.account}"
             if not account.available():
                 return None, None, f"账号 {account.name} 当前不可用: {account.status}"
-            lock = self._account_lock(account.name)
-            while not lock.acquire(timeout=1):
+            sem = self._account_sem(account.name)
+            while not sem.acquire(timeout=1):
                 if self._stop.is_set():
                     return None, None, "服务已停止"
-            return account, lock, None
+            return account, sem, None
 
         candidates = sorted(
             (
@@ -153,9 +170,9 @@ class TaskManager:
             key=lambda item: item.last_used_at or 0,
         )
         for account in candidates:
-            lock = self._account_lock(account.name)
-            if lock.acquire(blocking=False):
-                return account, lock, None
+            sem = self._account_sem(account.name)
+            if sem.acquire(blocking=False):
+                return account, sem, None
         if candidates:
             return None, None, "busy"
         return None, None, "no_available"
@@ -192,8 +209,8 @@ class TaskManager:
         time.sleep(1)
 
     def _execute(self, task: Task) -> None:
-        account, lock, reason = self._acquire(task)
-        if account is None or lock is None:
+        account, sem, reason = self._acquire(task)
+        if account is None or sem is None:
             if reason == "busy" and self._any_available(task):
                 task.status = "queued"
                 task.progress = "等待空闲账号"
@@ -214,30 +231,33 @@ class TaskManager:
             task.actual_account = account.name
             task.progress = "开始"
             settings = self.settings.with_profile(account.profile_path)
-            if task.kind == "video":
-                result = generate_video(
-                    settings,
-                    task.prompt,
-                    account=account.name,
-                    task_id=task.id,
-                    on_progress=lambda message: self._progress(task, message),
-                    **task.params,
-                )
-                task.directory = result.directory
-                task.files = [result.video.name]
-                task.source_urls = [result.source_url]
-            else:
-                result = generate_image(
-                    settings,
-                    task.prompt,
-                    account=account.name,
-                    task_id=task.id,
-                    on_progress=lambda message: self._progress(task, message),
-                    **task.params,
-                )
-                task.directory = result.directory
-                task.files = [path.name for path in result.images]
-                task.source_urls = result.source_urls
+            with self.pool.page(account) as page:
+                if task.kind == "video":
+                    result = generate_video(
+                        settings,
+                        task.prompt,
+                        account=account.name,
+                        task_id=task.id,
+                        on_progress=lambda message: self._progress(task, message),
+                        page=page,
+                        **task.params,
+                    )
+                    task.directory = result.directory
+                    task.files = [result.video.name]
+                    task.source_urls = [result.source_url]
+                else:
+                    result = generate_image(
+                        settings,
+                        task.prompt,
+                        account=account.name,
+                        task_id=task.id,
+                        on_progress=lambda message: self._progress(task, message),
+                        page=page,
+                        **task.params,
+                    )
+                    task.directory = result.directory
+                    task.files = [path.name for path in result.images]
+                    task.source_urls = result.source_urls
             task.status = "succeeded"
             task.progress = "完成"
             task.finished_at = time.time()
@@ -255,7 +275,7 @@ class TaskManager:
         except Exception as exc:  # pragma: no cover - defensive
             self._finish(task, "failed", error=str(exc), error_type=type(exc).__name__)
         finally:
-            lock.release()
+            sem.release()
 
     def _run(self) -> None:
         while not self._stop.is_set():
