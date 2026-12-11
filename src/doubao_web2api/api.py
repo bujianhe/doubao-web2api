@@ -22,6 +22,7 @@ class ImageRequest(BaseModel):
     n: int = Field(default=1, ge=1, le=1)
     size: str | None = None
     response_format: str = "url"
+    account: str | None = Field(default=None, description="指定账号，不传则自动选择")
 
 
 class VideoRequest(BaseModel):
@@ -31,6 +32,7 @@ class VideoRequest(BaseModel):
     ratio: str = "16:9"
     first_frame: str | None = Field(default=None, description="首帧图片，base64 或 data URL")
     last_frame: str | None = Field(default=None, description="尾帧图片，base64 或 data URL")
+    account: str | None = Field(default=None, description="指定账号，不传则自动选择")
 
 
 IMAGE_SIGNATURES = (
@@ -72,7 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="doubao-web2api",
         description="Local OpenAI-style API for Doubao web image and video generation",
-        version="0.1.0",
+        version="0.2.0",
         lifespan=lifespan,
     )
     app.add_middleware(
@@ -97,7 +99,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/health")
     def health() -> dict[str, Any]:
-        return {"ok": True, "profile": str(settings.profile_dir), "mode": settings.mode}
+        return {
+            "ok": True,
+            "profile": str(settings.profile_dir),
+            "mode": settings.mode,
+            "accounts": len(manager.store.list()),
+            "max_parallel": settings.max_parallel,
+        }
+
+    @app.get("/v1/accounts", dependencies=[Depends(verify_token)])
+    def list_accounts() -> dict[str, Any]:
+        return {"object": "list", "data": manager.store.statuses()}
 
     @app.get("/v1/models", dependencies=[Depends(verify_token)])
     def models() -> dict[str, Any]:
@@ -111,7 +123,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/v1/images/generations", dependencies=[Depends(verify_token)])
     async def create_image(req: ImageRequest, request: Request) -> dict[str, Any]:
-        task = manager.submit("image", req.prompt, {"size": req.size})
+        try:
+            task = manager.submit("image", req.prompt, {"size": req.size}, account=req.account)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         await asyncio.to_thread(task.done.wait, min(settings.timeout, 300))
         if task.status == "queued" or task.status == "running":
             raise HTTPException(status_code=504, detail=f"图片生成超时，任务 {task.id} 仍在运行")
@@ -139,7 +154,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             params["first_frame"] = str(_decode_image(req.first_frame, upload_dir))
         if req.last_frame:
             params["last_frame"] = str(_decode_image(req.last_frame, upload_dir))
-        task = manager.submit("video", req.prompt, params)
+        try:
+            task = manager.submit("video", req.prompt, params, account=req.account)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         return task.to_dict()
 
     @app.get("/v1/videos/generations", dependencies=[Depends(verify_token)])

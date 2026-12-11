@@ -25,5 +25,9 @@ class VerificationRequired(DoubaoWebError):
     """Doubao showed a human verification challenge (captcha)."""
 
 
+class AccountUnavailable(DoubaoWebError):
+    """The requested account is cooling down, logged out, or missing."""
+
+
 class BrowserLaunchFailed(DoubaoWebError):
     """Chrome could not be launched."""

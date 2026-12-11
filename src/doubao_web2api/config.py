@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -18,6 +18,7 @@ class Settings:
     package works for the CLI, the HTTP server and embedded library use.
     """
 
+    home: Path = field(default_factory=lambda: DEFAULT_HOME)
     profile_dir: Path = field(default_factory=lambda: DEFAULT_HOME / "profile")
     output_dir: Path = field(default_factory=lambda: Path.cwd() / "output")
     mode: BrowserMode = "offscreen"
@@ -27,10 +28,16 @@ class Settings:
     token: str | None = None
     host: str = "127.0.0.1"
     port: int = 8787
+    account: str | None = None
+    max_parallel: int = 1
 
     @classmethod
     def from_env(cls) -> "Settings":
         settings = cls()
+        home = os.environ.get("DOUBAO_HOME")
+        if home:
+            settings.home = Path(home).expanduser()
+            settings.profile_dir = settings.home / "profile"
         profile = os.environ.get("DOUBAO_PROFILE")
         if profile:
             settings.profile_dir = Path(profile).expanduser()
@@ -53,9 +60,14 @@ class Settings:
         settings.host = os.environ.get("DOUBAO_WEB2API_HOST", settings.host)
         if os.environ.get("DOUBAO_WEB2API_PORT"):
             settings.port = int(os.environ["DOUBAO_WEB2API_PORT"])
+        if os.environ.get("DOUBAO_ACCOUNT"):
+            settings.account = os.environ["DOUBAO_ACCOUNT"]
+        if os.environ.get("DOUBAO_MAX_PARALLEL"):
+            settings.max_parallel = max(1, int(os.environ["DOUBAO_MAX_PARALLEL"]))
         return settings
 
     def prepare(self) -> None:
+        self.home.mkdir(parents=True, exist_ok=True)
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -63,3 +75,6 @@ class Settings:
         path = self.output_dir / task_id
         path.mkdir(parents=True, exist_ok=True)
         return path
+
+    def with_profile(self, profile_dir: Path) -> "Settings":
+        return replace(self, profile_dir=Path(profile_dir))

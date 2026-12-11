@@ -17,6 +17,8 @@ doubao-web2api serve          # 启动本地 OpenAI 风格接口
 - 图生视频：支持**首帧 / 尾帧**（上传两张图，第一张首帧、第二张尾帧）
 - CLI：`login` / `status` / `image` / `video` / `serve`
 - Python 库：`generate_image()` / `generate_video()`
+- 多账号：每个账号独立 Chrome profile，支持手动指定或自动选择
+- 并发可配：默认串行（`max_parallel=1`），可调到 2–3
 - 登录态持久化，扫码一次可复用数周
 - 每次生成输出一个目录：媒体文件 + `metadata.json`
 
@@ -71,6 +73,25 @@ doubao-web2api login
 ```bash
 doubao-web2api status
 ```
+
+### 多账号
+
+每个账号对应一个独立的 Chrome profile，登录态互不影响：
+
+```bash
+doubao-web2api login --account work
+doubao-web2api login --account personal
+doubao-web2api status                 # 检查全部账号
+```
+
+指定账号生成：
+
+```bash
+doubao-web2api image "一只橘猫" --account work
+doubao-web2api video "程序员深夜在办公室" --account personal
+```
+
+不传 `--account` 时自动选择可用账号（未冷却、未失效、最久未使用）。某个账号额度用完会冷却到次日 0 点，并自动切换下一个。
 
 ### 2. 命令行生成
 
@@ -191,6 +212,7 @@ print(result.video)
 |---|---|---|
 | GET | `/health` | 健康检查 |
 | GET | `/v1/models` | 模型列表 |
+| GET | `/v1/accounts` | 账号列表与可用状态 |
 | POST | `/v1/images/generations` | 生成图片（同步，最长 300 秒） |
 | POST | `/v1/videos/generations` | 创建视频任务（异步） |
 | GET | `/v1/videos/generations` | 最近任务列表 |
@@ -207,7 +229,10 @@ Authorization: Bearer <token>
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `DOUBAO_PROFILE` | `~/.doubao-web2api/profile` | Chrome 用户目录，保存登录态 |
+| `DOUBAO_HOME` | `~/.doubao-web2api` | 配置、账号注册表和 profile 根目录 |
+| `DOUBAO_PROFILE` | `~/.doubao-web2api/profile` | 单账号模式：直接指定 Chrome profile |
+| `DOUBAO_ACCOUNT` | 空 | 默认账号名（HTTP/CLI 未显式指定时使用） |
+| `DOUBAO_MAX_PARALLEL` | `1` | 同时运行的任务数，默认串行 |
 | `DOUBAO_OUTPUT` | `./output` | 产物根目录 |
 | `DOUBAO_MODE` | `offscreen` | `headed` / `offscreen` / `headless` |
 | `DOUBAO_CHROME` | 自动探测 | Chrome 可执行文件路径 |
@@ -225,7 +250,8 @@ Authorization: Bearer <token>
 - **额度**：消耗豆包账号的每日免费额度，具体次数以豆包页面为准。
 - **耗时**：视频约 5–10 分钟，图片约 30 秒。
 - **人机验证**：偶发会弹图片选择类验证。程序会抛 `VerificationRequired`，用 `--mode headed` 手动过一次即可。
-- **并发**：同一时间只跑一个生成任务，避免浏览器会话和风控冲突。
+- **并发**：默认同一时间只跑一个任务。`max_parallel` 可以调到 2–3，每个并发任务使用不同账号；同一账号仍串行，避免 Chrome profile 冲突。
+- **多账号风控**：多账号自动化比单账号更容易触发风控，建议控制账号数量和频率。
 - **登录态**：二维码会过期；`login` 命令会等待最多 5 分钟。
 
 ## 风险提示
