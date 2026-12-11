@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -8,6 +9,38 @@ from typing import Literal
 BrowserMode = Literal["headed", "offscreen", "headless"]
 
 DEFAULT_HOME = Path.home() / ".doubao-web2api"
+SETTINGS_FILENAME = "settings.json"
+
+
+def apply_saved_settings(settings: "Settings") -> None:
+    path = settings.home / SETTINGS_FILENAME
+    if not path.is_file():
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if "tabs_per_account" in data:
+        settings.tabs_per_account = max(1, int(data["tabs_per_account"]))
+    if "max_parallel" in data:
+        settings.max_parallel = max(0, int(data["max_parallel"]))
+
+
+def save_settings(settings: "Settings") -> Path:
+    settings.home.mkdir(parents=True, exist_ok=True)
+    path = settings.home / SETTINGS_FILENAME
+    path.write_text(
+        json.dumps(
+            {
+                "tabs_per_account": settings.tabs_per_account,
+                "max_parallel": settings.max_parallel,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return path
 
 
 @dataclass
@@ -39,6 +72,7 @@ class Settings:
         if home:
             settings.home = Path(home).expanduser()
             settings.profile_dir = settings.home / "profile"
+        apply_saved_settings(settings)
         profile = os.environ.get("DOUBAO_PROFILE")
         if profile:
             settings.profile_dir = Path(profile).expanduser()

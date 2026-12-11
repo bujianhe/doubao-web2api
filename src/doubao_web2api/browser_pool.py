@@ -130,6 +130,12 @@ class BrowserPool:
         with browser.page() as page:
             yield page
 
+    def stop_account(self, name: str) -> None:
+        with self._lock:
+            browser = self._browsers.pop(name, None)
+        if browser is not None:
+            browser.stop()
+
     def stop_all(self) -> None:
         with self._lock:
             browsers = list(self._browsers.values())

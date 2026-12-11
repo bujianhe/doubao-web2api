@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>doubao-web2api</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">D</div>
+      <div>
+        <h1>doubao-web2api</h1>
+        <p>豆包网页版 · 账号与产物管理</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <input id="token" type="password" placeholder="本地 Token（未设置可留空）" autocomplete="off" />
+      <button id="refresh" class="btn ghost">刷新</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="accounts">账号</button>
+    <button class="tab-btn" data-tab="artifacts">产物</button>
+    <button class="tab-btn" data-tab="settings">设置</button>
+  </nav>
+
+  <main>
+    <section id="tab-accounts" class="tab active">
+      <div class="section-head">
+        <h2>账号</h2>
+        <span id="accounts-meta" class="muted"></span>
+      </div>
+      <div id="accounts" class="cards"></div>
+    </section>
+
+    <section id="tab-artifacts" class="tab">
+      <div class="section-head">
+        <h2>产物</h2>
+        <span id="artifacts-meta" class="muted"></span>
+      </div>
+      <div id="running" class="running"></div>
+      <div id="artifacts" class="grid"></div>
+      <div id="empty" class="empty" hidden>
+        <strong>还没有产物</strong>
+        <p>用 CLI 或 HTTP 接口生成后，会出现在这里。</p>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="tab">
+      <div class="panel">
+        <h2>并发设置</h2>
+        <div class="field">
+          <label for="tabs">同账号并行 tab 数</label>
+          <input id="tabs" type="number" min="1" max="16" />
+          <small>1 = 串行，默认 2</small>
+        </div>
+        <div class="field">
+          <label for="maxp">全局并发上限</label>
+          <input id="maxp" type="number" min="0" max="32" />
+          <small>0 = 自动（账号数 × tabs）</small>
+        </div>
+        <button id="save-settings" class="btn primary">保存并生效</button>
+        <p id="settings-info" class="muted"></p>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-box">
+      <button id="modal-close" class="modal-close" aria-label="关闭">×</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

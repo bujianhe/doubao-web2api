@@ -21,7 +21,8 @@ doubao-web2api serve          # 启动本地 OpenAI 风格接口
 - 同账号并行：一个 Chrome、多个 tab，`tabs_per_account` 默认 2（1 = 串行）
 - 全局并发可配：`max_parallel` 默认按「账号数 × tabs」自动计算
 - 登录态持久化，扫码一次可复用数周
-- 每次生成输出一个目录：媒体文件 + `metadata.json`
+- 本地管理界面：账号、产物、并发设置
+- 每次生成输出一个目录：媒体文件 + `metadata.json`（含豆包会话链接）
 
 ## 为什么不用现成的逆向项目
 
@@ -197,7 +198,23 @@ curl http://127.0.0.1:8787/v1/videos/generations \
 
 `last_frame` 必须和 `first_frame` 一起提交。
 
-### 4. 用 OpenAI Python SDK 直连
+### 4. 管理界面
+
+```bash
+doubao-web2api serve
+```
+
+打开 http://127.0.0.1:8787/ui/
+
+- **账号**：状态、额度冷却、扫码登录（二维码直接显示在页面）
+- **产物**：图片/视频预览、下载、打开对应的豆包会话、删除本地文件
+- **设置**：同账号 tab 数、全局并发，保存即时生效
+
+界面接口在 `/api/*`，OpenAI 兼容接口仍在 `/v1/*`。
+
+> 扫码登录会在服务器上打开一个 Chrome 窗口；二维码同时显示在网页里。
+
+### 5. 用 OpenAI Python SDK 直连
 
 ```python
 from openai import OpenAI
@@ -211,7 +228,7 @@ result = client.images.generate(
 print(result.data[0].url)
 ```
 
-### 5. 作为 Python 库
+### 6. 作为 Python 库
 
 ```python
 from doubao_web2api import Settings, generate_video

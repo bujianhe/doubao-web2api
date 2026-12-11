@@ -221,6 +221,9 @@ def _generate_video_on_page(
     url = _wait_for_media_url(captured, page, timeout=90)
     target = download(context, url, out_dir / "video.mp4")
 
+    match = re.search(r"/chat/(\d+)", page.url)
+    conversation_url = page.url if match else None
+    conversation_id = match.group(1) if match else None
     metadata = {
         "task_id": task_id,
         "kind": "video",
@@ -234,6 +237,8 @@ def _generate_video_on_page(
         "first_frame": frames[0].name if frames else None,
         "last_frame": frames[1].name if len(frames) > 1 else None,
         "source_url": url,
+        "conversation_url": conversation_url,
+        "conversation_id": conversation_id,
         "watermark": True,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }

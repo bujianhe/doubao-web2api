@@ -114,6 +114,9 @@ def _generate_image_on_page(
         target = download(context, url, out_dir / f"image-{index}.png")
         files.append(target)
 
+    match = re.search(r"/chat/(\d+)", page.url)
+    conversation_url = page.url if match else None
+    conversation_id = match.group(1) if match else None
     metadata = {
         "task_id": task_id,
         "kind": "image",
@@ -123,6 +126,8 @@ def _generate_image_on_page(
         "size": size,
         "files": [path.name for path in files],
         "source_urls": urls,
+        "conversation_url": conversation_url,
+        "conversation_id": conversation_id,
         "watermark": True,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }

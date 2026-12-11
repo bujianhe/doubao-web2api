@@ -13,6 +13,7 @@ from .config import Settings
 from .download import new_task_id
 from .errors import AccountUnavailable, DoubaoWebError, LoginRequired, QuotaExceeded
 from .image import generate_image
+from .limiters import Limiter
 from .video import generate_video
 
 
@@ -71,15 +72,17 @@ class TaskManager:
         self.max_parallel = settings.max_parallel or max(
             1, len(accounts) * self.tabs_per_account
         )
+        self.global_limiter = Limiter(self.max_parallel)
         self._tasks: dict[str, Task] = {}
         self._lock = threading.Lock()
         self._queue: queue.Queue[str] = queue.Queue()
         self._stop = threading.Event()
-        self._account_sems: dict[str, threading.Semaphore] = {}
+        self._account_limiters: dict[str, Limiter] = {}
         self._sems_guard = threading.Lock()
+        worker_count = max(32, self.max_parallel)
         self._threads = [
             threading.Thread(target=self._run, name=f"doubao-worker-{index}", daemon=True)
-            for index in range(self.max_parallel)
+            for index in range(worker_count)
         ]
 
     def start(self) -> None:
@@ -138,17 +141,30 @@ class TaskManager:
     def _progress(self, task: Task, message: str) -> None:
         task.progress = message
 
-    def _account_sem(self, name: str) -> threading.Semaphore:
+    def _account_sem(self, name: str) -> Limiter:
         with self._sems_guard:
-            sem = self._account_sems.get(name)
-            if sem is None:
-                sem = threading.Semaphore(self.tabs_per_account)
-                self._account_sems[name] = sem
-            return sem
+            limiter = self._account_limiters.get(name)
+            if limiter is None:
+                limiter = Limiter(self.tabs_per_account)
+                self._account_limiters[name] = limiter
+            return limiter
+
+    def reconfigure(self, tabs_per_account: int, max_parallel: int = 0) -> None:
+        tabs = max(1, int(tabs_per_account))
+        with self._sems_guard:
+            self.tabs_per_account = tabs
+            for limiter in self._account_limiters.values():
+                limiter.set_limit(tabs)
+        accounts = self.store.list()
+        resolved = max_parallel or max(1, len(accounts) * tabs)
+        self.max_parallel = resolved
+        self.settings.tabs_per_account = tabs
+        self.settings.max_parallel = max_parallel
+        self.global_limiter.set_limit(resolved)
 
     def _acquire(
         self, task: Task
-    ) -> tuple[Account | None, threading.Semaphore | None, str | None]:
+    ) -> tuple[Account | None, Limiter | None, str | None]:
         if task.account:
             account = self.store.get(task.account)
             if account is None:
@@ -209,6 +225,18 @@ class TaskManager:
         time.sleep(1)
 
     def _execute(self, task: Task) -> None:
+        if not self.global_limiter.acquire(timeout=1):
+            task.status = "queued"
+            task.progress = "等待全局并发槽位"
+            self._queue.put(task.id)
+            time.sleep(0.5)
+            return
+        try:
+            self._execute_with_slot(task)
+        finally:
+            self.global_limiter.release()
+
+    def _execute_with_slot(self, task: Task) -> None:
         account, sem, reason = self._acquire(task)
         if account is None or sem is None:
             if reason == "busy" and self._any_available(task):

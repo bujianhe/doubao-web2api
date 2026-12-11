@@ -9,10 +9,13 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .config import Settings
+from .artifacts import delete_artifact, list_artifacts
+from .config import Settings, save_settings
+from .login_manager import LoginManager
 from .tasks import TaskManager
 
 
@@ -23,6 +26,11 @@ class ImageRequest(BaseModel):
     size: str | None = None
     response_format: str = "url"
     account: str | None = Field(default=None, description="指定账号，不传则自动选择")
+
+
+class SettingsPatch(BaseModel):
+    tabs_per_account: int | None = Field(default=None, ge=1, le=16)
+    max_parallel: int | None = Field(default=None, ge=0, le=32)
 
 
 class VideoRequest(BaseModel):
@@ -63,6 +71,7 @@ def _decode_image(value: str, directory: Path) -> Path:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     manager = TaskManager(settings)
+    login_manager = LoginManager(settings, manager.store, manager.pool)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -74,7 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="doubao-web2api",
         description="Local OpenAI-style API for Doubao web image and video generation",
-        version="0.3.0",
+        version="0.4.0",
         lifespan=lifespan,
     )
     app.add_middleware(
@@ -84,13 +93,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     app.state.manager = manager
+    app.state.login_manager = login_manager
     app.state.settings = settings
 
     def verify_token(request: Request) -> None:
         if not settings.token:
             return
         header = request.headers.get("Authorization", "")
-        if header != f"Bearer {settings.token}":
+        query_token = request.query_params.get("token")
+        if header != f"Bearer {settings.token}" and query_token != settings.token:
             raise HTTPException(status_code=401, detail="invalid token")
 
     def file_url(request: Request, task_id: str, filename: str) -> str:
@@ -177,6 +188,67 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
         return payload
 
+    @app.get("/api/accounts", dependencies=[Depends(verify_token)])
+    def api_accounts() -> dict[str, Any]:
+        data = manager.store.statuses()
+        for item in data:
+            session = login_manager.get(item["name"])
+            item["login"] = session.to_dict() if session else {"status": "idle"}
+        return {"data": data}
+
+    @app.post("/api/accounts/{name}/login", dependencies=[Depends(verify_token)])
+    def api_login(name: str) -> dict[str, Any]:
+        return login_manager.start(name).to_dict()
+
+    @app.get("/api/accounts/{name}/login", dependencies=[Depends(verify_token)])
+    def api_login_status(name: str) -> dict[str, Any]:
+        session = login_manager.get(name)
+        return session.to_dict() if session else {"status": "idle"}
+
+    @app.get("/api/accounts/{name}/login/qr", dependencies=[Depends(verify_token)])
+    def api_login_qr(name: str) -> FileResponse:
+        session = login_manager.get(name)
+        if session is None or not session.qr_path or not Path(session.qr_path).is_file():
+            raise HTTPException(status_code=404, detail="二维码尚未生成")
+        return FileResponse(
+            session.qr_path, headers={"Cache-Control": "no-store"}
+        )
+
+    @app.get("/api/settings", dependencies=[Depends(verify_token)])
+    def api_settings() -> dict[str, Any]:
+        return {
+            "tabs_per_account": manager.tabs_per_account,
+            "max_parallel": manager.max_parallel,
+            "configured_max_parallel": settings.max_parallel,
+            "output_dir": str(settings.output_dir),
+            "home": str(settings.home),
+            "mode": settings.mode,
+        }
+
+    @app.patch("/api/settings", dependencies=[Depends(verify_token)])
+    def api_update_settings(req: SettingsPatch) -> dict[str, Any]:
+        tabs = req.tabs_per_account if req.tabs_per_account is not None else manager.tabs_per_account
+        max_parallel = (
+            req.max_parallel if req.max_parallel is not None else settings.max_parallel
+        )
+        manager.reconfigure(tabs, max_parallel)
+        save_settings(settings)
+        return api_settings()
+
+    @app.get("/api/artifacts", dependencies=[Depends(verify_token)])
+    def api_artifacts() -> dict[str, Any]:
+        return {"data": list_artifacts(settings.output_dir)}
+
+    @app.delete("/api/artifacts/{task_id}", dependencies=[Depends(verify_token)])
+    def api_delete_artifact(task_id: str) -> dict[str, Any]:
+        if not delete_artifact(settings.output_dir, task_id):
+            raise HTTPException(status_code=404, detail="产物不存在")
+        return {"ok": True}
+
+    @app.get("/api/tasks", dependencies=[Depends(verify_token)])
+    def api_tasks() -> dict[str, Any]:
+        return {"data": [task.to_dict() for task in manager.list()]}
+
     @app.get("/v1/files/{task_id}/{filename}", dependencies=[Depends(verify_token)])
     def get_file(task_id: str, filename: str) -> FileResponse:
         if Path(filename).name != filename:
@@ -187,6 +259,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if root not in directory.parents or directory not in path.parents or not path.is_file():
             raise HTTPException(status_code=404, detail="file not found")
         return FileResponse(path)
+
+    web_dir = Path(__file__).parent / "web"
+    if web_dir.is_dir():
+        app.mount("/ui", StaticFiles(directory=str(web_dir), html=True), name="ui")
+
+        @app.get("/")
+        def index() -> RedirectResponse:
+            return RedirectResponse(url="/ui/")
 
     return app
 
