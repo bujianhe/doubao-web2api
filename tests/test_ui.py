@@ -100,3 +100,19 @@ def test_settings_persist(tmp_path):
     apply_saved_settings(loaded)
     assert loaded.tabs_per_account == 3
     assert loaded.max_parallel == 5
+
+
+def test_api_delete_account(tmp_path):
+    settings = make_settings(tmp_path)
+    app = create_app(settings)
+    with TestClient(app) as client:
+        manager = client.app.state.manager
+        account = manager.store.ensure("work")
+        assert account.profile_path.is_dir()
+
+        response = client.delete("/api/accounts/work?delete_profile=true")
+        assert response.status_code == 200
+        assert response.json()["profile_removed"] is True
+        names = [item["name"] for item in client.get("/api/accounts").json()["data"]]
+        assert "work" not in names
+        assert not account.profile_path.exists()

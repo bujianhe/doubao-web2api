@@ -119,6 +119,7 @@ function renderAccounts() {
                 ? "重新登录"
                 : "扫码登录"
             }</button>
+            <button class="btn danger" data-delete-account="${esc(account.name)}">删除</button>
           </div>
         </article>`;
     })
@@ -137,8 +138,29 @@ function renderAccounts() {
       }
     });
   });
+  root.querySelectorAll("[data-delete-account]").forEach((button) => {
+    button.addEventListener("click", () => removeAccount(button.dataset.deleteAccount));
+  });
   const addButton = $("#add-account");
   if (addButton) addButton.addEventListener("click", openAddAccountModal);
+}
+
+async function removeAccount(name) {
+  if (
+    !confirm(`确定删除账号 "${name}"？\n会删除本地 profile 和登录状态，不影响豆包账号本身。`)
+  ) {
+    return;
+  }
+  try {
+    const result = await api(
+      `/api/accounts/${encodeURIComponent(name)}?delete_profile=true`,
+      { method: "DELETE" }
+    );
+    toast(result.profile_removed ? "账号和本地 profile 已删除" : "账号已删除（profile 未删除）");
+    await loadAccounts();
+  } catch (error) {
+    if (error.message !== "unauthorized") toast(`删除失败: ${error.message}`);
+  }
 }
 
 function openAddAccountModal() {

@@ -26,6 +26,7 @@ class LoginSession:
     started_at: float = field(default_factory=time.time)
     finished_at: float | None = None
     qr_path: str | None = None
+    cancel: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def to_dict(self) -> dict:
         return {
@@ -53,6 +54,12 @@ class LoginManager:
     def get(self, name: str) -> LoginSession | None:
         with self._lock:
             return self._sessions.get(name)
+
+    def cancel(self, name: str) -> None:
+        with self._lock:
+            session = self._sessions.pop(name, None)
+        if session is not None:
+            session.cancel.set()
 
     def start(self, name: str) -> LoginSession:
         account = self.store.ensure(name)
@@ -105,6 +112,11 @@ class LoginManager:
                 session.qr_path = self._screenshot(page, session.name)
                 deadline = time.monotonic() + 600
                 while time.monotonic() < deadline:
+                    if session.cancel.is_set():
+                        session.status = "cancelled"
+                        session.message = "已取消"
+                        session.finished_at = time.time()
+                        return
                     if is_logged_in(page):
                         self._success(session)
                         return
@@ -114,6 +126,11 @@ class LoginManager:
                     page.wait_for_timeout(2000)
                 raise GenerationTimeout("登录超时")
         except Exception as exc:
+            if session.cancel.is_set():
+                session.status = "cancelled"
+                session.message = "已取消"
+                session.finished_at = time.time()
+                return
             session.status = "failed"
             session.message = str(exc)
             session.finished_at = time.time()

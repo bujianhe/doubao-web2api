@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import shutil
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -202,6 +203,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return login_manager.start(name).to_dict()
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.delete("/api/accounts/{name}", dependencies=[Depends(verify_token)])
+    def api_delete_account(name: str, delete_profile: bool = True) -> dict[str, Any]:
+        account = manager.store.get(name)
+        if account is None:
+            raise HTTPException(status_code=404, detail="账号不存在")
+        active = [
+            task
+            for task in manager.list()
+            if (task.actual_account or task.account) == name
+            and task.status in {"queued", "running"}
+        ]
+        if active:
+            raise HTTPException(status_code=409, detail="该账号还有运行中的任务，请等待完成后再删除")
+        login_manager.cancel(name)
+        manager.pool.stop_account(name)
+        removed = manager.store.remove(name)
+        profile_removed = False
+        if delete_profile and removed is not None:
+            path = Path(removed.profile_dir).resolve()
+            home = settings.home.resolve()
+            if path == home or home in path.parents:
+                shutil.rmtree(path, ignore_errors=True)
+                profile_removed = True
+                parent = path.parent
+                if parent.name == name and parent.parent.name == "accounts":
+                    try:
+                        parent.rmdir()
+                    except OSError:
+                        pass
+        return {"ok": True, "profile_removed": profile_removed}
 
     @app.get("/api/accounts/{name}/login", dependencies=[Depends(verify_token)])
     def api_login_status(name: str) -> dict[str, Any]:

@@ -28,6 +28,8 @@ def test_choose_least_recently_used_available(tmp_path):
     store = AccountStore(tmp_path)
     a = store.ensure("a")
     b = store.ensure("b")
+    store.mark_active("a")
+    store.mark_active("b")
     a.last_used_at = time.time() - 100
     b.last_used_at = time.time()
     store.save()
@@ -38,6 +40,8 @@ def test_cooldown_and_needs_login_are_excluded(tmp_path):
     store = AccountStore(tmp_path)
     store.ensure("a")
     store.ensure("b")
+    store.mark_active("a")
+    store.mark_active("b")
     store.mark_cooldown("a", time.time() + 3600)
     store.mark_needs_login("b")
     assert store.choose() is None
@@ -97,3 +101,11 @@ def test_task_manager_auto_parallelism(tmp_path):
         max_parallel=0,
     )
     assert TaskManager(settings2).max_parallel == 6  # two accounts * three tabs
+
+
+def test_account_store_remove(tmp_path):
+    store = AccountStore(tmp_path)
+    store.ensure("work")
+    assert store.remove("work") is not None
+    assert store.get("work") is None
+    assert store.remove("work") is None

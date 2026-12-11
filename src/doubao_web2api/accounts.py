@@ -103,7 +103,9 @@ class AccountStore:
         else:
             profile = self.home / "accounts" / name / "profile"
         profile.mkdir(parents=True, exist_ok=True)
-        account = Account(name=name, profile_dir=str(profile))
+        account = Account(
+            name=name, profile_dir=str(profile), status=STATUS_NEEDS_LOGIN
+        )
         self._accounts[name] = account
         self.save()
         return account
@@ -118,6 +120,12 @@ class AccountStore:
         if not candidates:
             return None
         return min(candidates, key=lambda item: item.last_used_at or 0)
+
+    def remove(self, name: str) -> Account | None:
+        account = self._accounts.pop(name, None)
+        if account is not None:
+            self.save()
+        return account
 
     def mark_used(self, name: str) -> None:
         account = self.get(name)
