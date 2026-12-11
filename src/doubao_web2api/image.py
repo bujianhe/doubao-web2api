@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -23,6 +23,7 @@ from .config import Settings
 from .download import download, new_task_id, write_metadata
 from .errors import GenerationTimeout
 from .messages import raise_for_reported_failure
+from .watermark import remove_image_watermark
 
 Progress = Callable[[str], None]
 
@@ -38,6 +39,7 @@ class ImageResult:
     images: list[Path]
     source_urls: list[str]
     metadata: dict
+    clean_images: list[Path] = field(default_factory=list)
 
 
 def _noop(_: str) -> None:
@@ -87,6 +89,7 @@ def _generate_image_on_page(
     prompt: str,
     *,
     size: str | None,
+    remove_watermark: bool,
     account: str | None,
     task_id: str,
     out_dir: Path,
@@ -110,9 +113,15 @@ def _generate_image_on_page(
 
     progress("下载图片")
     files: list[Path] = []
+    clean_files: list[Path] = []
     for index, url in enumerate(urls, start=1):
         target = download(context, url, out_dir / f"image-{index}.png")
         files.append(target)
+        if remove_watermark:
+            progress(f"去水印 {index}/{len(urls)}")
+            clean_files.append(
+                remove_image_watermark(target, out_dir / f"image-{index}-clean.png")
+            )
 
     match = re.search(r"/chat/(\d+)", page.url)
     conversation_url = page.url if match else None
@@ -125,6 +134,8 @@ def _generate_image_on_page(
         "prompt": prompt,
         "size": size,
         "files": [path.name for path in files],
+        "clean_files": [path.name for path in clean_files],
+        "watermark_removed": bool(clean_files),
         "source_urls": urls,
         "conversation_url": conversation_url,
         "conversation_id": conversation_id,
@@ -132,7 +143,7 @@ def _generate_image_on_page(
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }
     write_metadata(out_dir, metadata)
-    return ImageResult(task_id, out_dir, files, urls, metadata)
+    return ImageResult(task_id, out_dir, files, urls, metadata, clean_files)
 
 
 def generate_image(
@@ -140,6 +151,7 @@ def generate_image(
     prompt: str,
     *,
     size: str | None = None,
+    remove_watermark: bool = False,
     account: str | None = None,
     task_id: str | None = None,
     on_progress: Progress | None = None,
@@ -152,6 +164,7 @@ def generate_image(
     out_dir = settings.task_dir(task_id)
     kwargs = dict(
         size=size,
+        remove_watermark=remove_watermark,
         account=account,
         task_id=task_id,
         out_dir=out_dir,

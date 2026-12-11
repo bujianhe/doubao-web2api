@@ -175,6 +175,8 @@ main { padding: 18px 32px 60px; }
 }
 .field input:focus { border-color: var(--accent); }
 .field small { color: var(--muted); }
+.field.checkbox label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.field.checkbox input { width: auto; }
 
 .modal {
   position: fixed; inset: 0; background: rgba(17, 24, 39, 0.45);

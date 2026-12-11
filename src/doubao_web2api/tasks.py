@@ -30,6 +30,7 @@ class Task:
     progress: str | None = None
     directory: Path | None = None
     files: list[str] = field(default_factory=list)
+    clean_files: list[str] = field(default_factory=list)
     source_urls: list[str] = field(default_factory=list)
     error: str | None = None
     error_type: str | None = None
@@ -49,6 +50,7 @@ class Task:
             "created_at": self.created_at,
             "finished_at": self.finished_at,
             "files": self.files,
+            "clean_files": self.clean_files,
             "error": self.error,
             "error_type": self.error_type,
         }
@@ -259,6 +261,8 @@ class TaskManager:
             task.actual_account = account.name
             task.progress = "开始"
             settings = self.settings.with_profile(account.profile_path)
+            extra = {"remove_watermark": self.settings.remove_watermark}
+            extra.update(task.params)
             with self.pool.page(account) as page:
                 if task.kind == "video":
                     result = generate_video(
@@ -268,10 +272,13 @@ class TaskManager:
                         task_id=task.id,
                         on_progress=lambda message: self._progress(task, message),
                         page=page,
-                        **task.params,
+                        **extra,
                     )
                     task.directory = result.directory
                     task.files = [result.video.name]
+                    if result.clean_video is not None:
+                        task.files.append(result.clean_video.name)
+                        task.clean_files = [result.clean_video.name]
                     task.source_urls = [result.source_url]
                 else:
                     result = generate_image(
@@ -281,10 +288,12 @@ class TaskManager:
                         task_id=task.id,
                         on_progress=lambda message: self._progress(task, message),
                         page=page,
-                        **task.params,
+                        **extra,
                     )
                     task.directory = result.directory
                     task.files = [path.name for path in result.images]
+                    task.files += [path.name for path in result.clean_images]
+                    task.clean_files = [path.name for path in result.clean_images]
                     task.source_urls = result.source_urls
             task.status = "succeeded"
             task.progress = "完成"

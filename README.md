@@ -22,6 +22,7 @@ doubao-web2api serve          # 启动本地 OpenAI 风格接口
 - 全局并发可配：`max_parallel` 默认按「账号数 × tabs」自动计算
 - 登录态持久化，扫码一次可复用数周
 - 本地管理界面：账号、产物、并发设置
+- 可选去水印：图片和视频下载后可自动处理（尽力去除，非无损）
 - 每次生成输出一个目录：媒体文件 + `metadata.json`（含豆包会话链接）
 
 ## 为什么不用现成的逆向项目
@@ -214,7 +215,40 @@ doubao-web2api serve
 
 > 扫码登录会在服务器上打开一个 Chrome 窗口；二维码同时显示在网页里。
 
-### 5. 用 OpenAI Python SDK 直连
+### 5. 去水印（可选）
+
+安装额外依赖：
+
+```bash
+pip install -e ".[watermark]"
+```
+
+开启方式：
+
+```bash
+# CLI
+doubao-web2api image "..." --remove-watermark
+doubao-web2api video "..." --remove-watermark
+
+# 环境变量
+export DOUBAO_REMOVE_WATERMARK=1
+```
+
+HTTP 请求体加 `"remove_watermark": true`；管理界面「设置」里也有「下载后自动去水印」开关。
+
+实现方式：
+
+- 图片：定位右下角水印区域，纯色背景用矩形 inpaint，复杂背景用局部差异掩码 inpaint
+- 视频：豆包水印会在几个角之间移动，逐帧用模板匹配定位后 inpaint，再合并原音轨
+
+限制：
+
+- 属于**尽力去除**，不是无损还原；复杂纹理背景可能留下轻微涂抹痕迹
+- 水印淡入淡出或移动中的帧可能漏检
+- 视频处理需要 `ffmpeg`，10 秒 720p 约 2–3 秒（M 系列 Mac）
+- 请只处理你有权使用的内容，并遵守豆包的使用条款
+
+### 6. 用 OpenAI Python SDK 直连
 
 ```python
 from openai import OpenAI
@@ -228,7 +262,7 @@ result = client.images.generate(
 print(result.data[0].url)
 ```
 
-### 6. 作为 Python 库
+### 7. 作为 Python 库
 
 ```python
 from doubao_web2api import Settings, generate_video
@@ -269,6 +303,7 @@ Authorization: Bearer <token>
 | `DOUBAO_HOME` | `~/.doubao-web2api` | 配置、账号注册表和 profile 根目录 |
 | `DOUBAO_PROFILE` | `~/.doubao-web2api/profile` | 单账号模式：直接指定 Chrome profile |
 | `DOUBAO_ACCOUNT` | 空 | 默认账号名（HTTP/CLI 未显式指定时使用） |
+| `DOUBAO_REMOVE_WATERMARK` | 空 | 设为 1 时下载后自动去水印 |
 | `DOUBAO_TABS_PER_ACCOUNT` | `2` | 同账号并行 tab 数，1 为串行 |
 | `DOUBAO_MAX_PARALLEL` | 自动 | 全局并发上限，默认「账号数 × tabs_per_account」 |
 | `DOUBAO_OUTPUT` | `./output` | 产物根目录 |
@@ -282,7 +317,7 @@ Authorization: Bearer <token>
 
 ## 已知限制
 
-- **水印**：豆包生成的图片和视频带「豆包 AI 生成」水印，本项目不做去除。
+- **水印**：豆包生成的图片和视频带「豆包 AI 生成」水印。可用 `--remove-watermark` / `remove_watermark` 尽力去除，但复杂背景可能有痕迹，视频水印会动态换角。
 - **首尾帧**：上传两张图时，第一张按首帧、第二张按尾帧处理；只传一张就是图生视频。`last_frame` 不能单独使用。
 - **安全确认**：上传图片后豆包会弹出素材授权确认，程序会自动点「确认」。
 - **额度**：消耗豆包账号的每日免费额度，具体次数以豆包页面为准。
@@ -302,7 +337,6 @@ Authorization: Bearer <token>
 - [ ] 图生视频（上传本地图片）
 - [ ] 多图批量生成
 - [ ] 任务取消
-- [ ] 生成结果自动裁掉水印区域（可选）
 - [ ] Docker 镜像（需要挂载 Chrome）
 
 ## License

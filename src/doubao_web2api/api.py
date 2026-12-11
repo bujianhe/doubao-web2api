@@ -26,12 +26,14 @@ class ImageRequest(BaseModel):
     n: int = Field(default=1, ge=1, le=1)
     size: str | None = None
     response_format: str = "url"
+    remove_watermark: bool = False
     account: str | None = Field(default=None, description="指定账号，不传则自动选择")
 
 
 class SettingsPatch(BaseModel):
     tabs_per_account: int | None = Field(default=None, ge=1, le=16)
     max_parallel: int | None = Field(default=None, ge=0, le=32)
+    remove_watermark: bool | None = None
 
 
 class VideoRequest(BaseModel):
@@ -41,6 +43,7 @@ class VideoRequest(BaseModel):
     ratio: str = "16:9"
     first_frame: str | None = Field(default=None, description="首帧图片，base64 或 data URL")
     last_frame: str | None = Field(default=None, description="尾帧图片，base64 或 data URL")
+    remove_watermark: bool = False
     account: str | None = Field(default=None, description="指定账号，不传则自动选择")
 
 
@@ -84,7 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="doubao-web2api",
         description="Local OpenAI-style API for Doubao web image and video generation",
-        version="0.4.0",
+        version="0.5.0",
         lifespan=lifespan,
     )
     app.add_middleware(
@@ -137,7 +140,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/v1/images/generations", dependencies=[Depends(verify_token)])
     async def create_image(req: ImageRequest, request: Request) -> dict[str, Any]:
         try:
-            task = manager.submit("image", req.prompt, {"size": req.size}, account=req.account)
+            task = manager.submit(
+                "image",
+                req.prompt,
+                {
+                    "size": req.size,
+                    "remove_watermark": req.remove_watermark or settings.remove_watermark,
+                },
+                account=req.account,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         await asyncio.to_thread(task.done.wait, min(settings.timeout, 300))
@@ -148,9 +159,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 status_code=502,
                 detail={"task_id": task.id, "error": task.error, "error_type": task.error_type},
             )
-        data = [
-            {"url": file_url(request, task.id, name)} for name in task.files
-        ]
+        chosen = task.clean_files or task.files
+        data = [{"url": file_url(request, task.id, name)} for name in chosen]
         return {"created": int(task.created_at), "data": data}
 
     @app.post("/v1/videos/generations", dependencies=[Depends(verify_token)])
@@ -161,6 +171,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "duration": req.duration,
             "ratio": req.ratio,
             "model": req.model,
+            "remove_watermark": req.remove_watermark or settings.remove_watermark,
         }
         upload_dir = settings.output_dir / "_inputs"
         if req.first_frame:
@@ -185,6 +196,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         payload = task.to_dict()
         payload["result"] = {
             "files": [file_url(request, task.id, name) for name in task.files],
+            "clean_files": [file_url(request, task.id, name) for name in task.clean_files],
             "source_urls": task.source_urls,
         }
         return payload
@@ -255,6 +267,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "tabs_per_account": manager.tabs_per_account,
             "max_parallel": manager.max_parallel,
             "configured_max_parallel": settings.max_parallel,
+            "remove_watermark": settings.remove_watermark,
             "output_dir": str(settings.output_dir),
             "home": str(settings.home),
             "mode": settings.mode,
@@ -267,6 +280,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             req.max_parallel if req.max_parallel is not None else settings.max_parallel
         )
         manager.reconfigure(tabs, max_parallel)
+        if req.remove_watermark is not None:
+            settings.remove_watermark = req.remove_watermark
         save_settings(settings)
         return api_settings()
 

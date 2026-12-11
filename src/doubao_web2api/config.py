@@ -24,6 +24,8 @@ def apply_saved_settings(settings: "Settings") -> None:
         settings.tabs_per_account = max(1, int(data["tabs_per_account"]))
     if "max_parallel" in data:
         settings.max_parallel = max(0, int(data["max_parallel"]))
+    if "remove_watermark" in data:
+        settings.remove_watermark = bool(data["remove_watermark"])
 
 
 def save_settings(settings: "Settings") -> Path:
@@ -34,6 +36,7 @@ def save_settings(settings: "Settings") -> Path:
             {
                 "tabs_per_account": settings.tabs_per_account,
                 "max_parallel": settings.max_parallel,
+                "remove_watermark": settings.remove_watermark,
             },
             ensure_ascii=False,
             indent=2,
@@ -62,6 +65,7 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8787
     account: str | None = None
+    remove_watermark: bool = False
     tabs_per_account: int = 2
     max_parallel: int = 0
 
@@ -101,6 +105,13 @@ class Settings:
             settings.tabs_per_account = max(1, int(os.environ["DOUBAO_TABS_PER_ACCOUNT"]))
         if os.environ.get("DOUBAO_MAX_PARALLEL"):
             settings.max_parallel = max(0, int(os.environ["DOUBAO_MAX_PARALLEL"]))
+        if os.environ.get("DOUBAO_REMOVE_WATERMARK"):
+            settings.remove_watermark = os.environ["DOUBAO_REMOVE_WATERMARK"].lower() in {
+                "1",
+                "true",
+                "yes",
+                "on",
+            }
         return settings
 
     def prepare(self) -> None:

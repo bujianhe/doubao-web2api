@@ -31,6 +31,9 @@ def _artifact(directory: Path, metadata: dict) -> dict:
         "account": metadata.get("account"),
         "created_at": metadata.get("created_at"),
         "files": files,
+        "clean_file": metadata.get("clean_file")
+        or ((metadata.get("clean_files") or [None])[0]),
+        "watermark_removed": bool(metadata.get("watermark_removed")),
         "conversation_url": metadata.get("conversation_url"),
         "conversation_id": metadata.get("conversation_id"),
         "source_urls": metadata.get("source_urls") or [],

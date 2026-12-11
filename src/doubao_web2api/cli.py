@@ -188,6 +188,7 @@ def cmd_video(args: argparse.Namespace) -> int:
         "model": args.model,
         "first_frame": args.first_frame,
         "last_frame": args.last_frame,
+        "remove_watermark": args.remove_watermark or settings.remove_watermark,
         "mode": args.mode,
     }
     result = _run_generation(
@@ -212,7 +213,11 @@ def cmd_video(args: argparse.Namespace) -> int:
 def cmd_image(args: argparse.Namespace) -> int:
     settings = _settings(args)
     store = AccountStore(settings.home)
-    params = {"size": args.size, "mode": args.mode}
+    params = {
+        "size": args.size,
+        "remove_watermark": args.remove_watermark or settings.remove_watermark,
+        "mode": args.mode,
+    }
     result = _run_generation(
         "image", settings, store, args.account, args.prompt, params, _print_progress
     )
@@ -264,6 +269,7 @@ def build_parser() -> argparse.ArgumentParser:
     video.add_argument("--model", default="seedance-2.0-mini")
     video.add_argument("--first-frame", help="首帧图片路径（png/jpg/jpeg/webp/apng）")
     video.add_argument("--last-frame", help="尾帧图片路径，必须和 --first-frame 一起用")
+    video.add_argument("--remove-watermark", action="store_true", help="下载后去除豆包水印")
     video.add_argument("--out", help="输出目录")
     video.add_argument("--profile", help="直接指定 Chrome profile（单账号模式）")
     video.add_argument("--mode", choices=["headed", "offscreen", "headless"])
@@ -273,6 +279,7 @@ def build_parser() -> argparse.ArgumentParser:
     image.add_argument("prompt")
     image.add_argument("--account", help="指定账号；不传则自动选择")
     image.add_argument("--size", help="尺寸描述，如 1024x1024")
+    image.add_argument("--remove-watermark", action="store_true", help="下载后去除豆包水印")
     image.add_argument("--out", help="输出目录")
     image.add_argument("--profile", help="直接指定 Chrome profile（单账号模式）")
     image.add_argument("--mode", choices=["headed", "offscreen", "headless"])

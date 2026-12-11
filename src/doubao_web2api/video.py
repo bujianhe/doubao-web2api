@@ -26,6 +26,7 @@ from .download import download, new_task_id, write_metadata
 from .errors import GenerationTimeout
 from .messages import is_video_confirmation, is_video_done, raise_for_reported_failure
 from .urls import is_video_media_url, pick_video_url
+from .watermark import remove_video_watermark
 
 CONFIRM_TEXT = "确认，按以上参数开始生成"
 CONFIRM_BUTTON_TEXTS = ("确认",)
@@ -40,6 +41,7 @@ class VideoResult:
     video: Path
     source_url: str
     metadata: dict
+    clean_video: Path | None = None
 
 
 def _noop(_: str) -> None:
@@ -170,6 +172,7 @@ def _generate_video_on_page(
     ratio: str,
     model: str,
     frames: list[Path],
+    remove_watermark: bool,
     account: str | None,
     task_id: str,
     out_dir: Path,
@@ -221,6 +224,13 @@ def _generate_video_on_page(
     url = _wait_for_media_url(captured, page, timeout=90)
     target = download(context, url, out_dir / "video.mp4")
 
+    clean_target = None
+    if remove_watermark:
+        progress("去水印")
+        clean_target = remove_video_watermark(
+            target, out_dir / "video-clean.mp4", on_progress=progress
+        )
+
     match = re.search(r"/chat/(\d+)", page.url)
     conversation_url = page.url if match else None
     conversation_id = match.group(1) if match else None
@@ -237,13 +247,15 @@ def _generate_video_on_page(
         "first_frame": frames[0].name if frames else None,
         "last_frame": frames[1].name if len(frames) > 1 else None,
         "source_url": url,
+        "clean_file": clean_target.name if clean_target else None,
+        "watermark_removed": bool(clean_target),
         "conversation_url": conversation_url,
         "conversation_id": conversation_id,
         "watermark": True,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }
     write_metadata(out_dir, metadata)
-    return VideoResult(task_id, out_dir, target, url, metadata)
+    return VideoResult(task_id, out_dir, target, url, metadata, clean_target)
 
 
 def generate_video(
@@ -255,6 +267,7 @@ def generate_video(
     model: str = "seedance-2.0-mini",
     first_frame: str | Path | None = None,
     last_frame: str | Path | None = None,
+    remove_watermark: bool = False,
     account: str | None = None,
     task_id: str | None = None,
     on_progress: Progress | None = None,
@@ -271,6 +284,7 @@ def generate_video(
         ratio=ratio,
         model=model,
         frames=frames,
+        remove_watermark=remove_watermark,
         account=account,
         task_id=task_id,
         out_dir=out_dir,

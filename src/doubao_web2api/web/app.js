@@ -272,6 +272,7 @@ async function loadSettings() {
     state.settings = await api("/api/settings");
     $("#tabs").value = state.settings.tabs_per_account;
     $("#maxp").value = state.settings.configured_max_parallel;
+    $("#remove-watermark").checked = Boolean(state.settings.remove_watermark);
     $("#settings-info").textContent =
       `当前生效：同账号 ${state.settings.tabs_per_account} 路，全局 ${state.settings.max_parallel} 路 · ` +
       `产物目录 ${state.settings.output_dir} · 模式 ${state.settings.mode}`;
@@ -286,7 +287,11 @@ async function saveSettings() {
     const maxp = Number($("#maxp").value);
     state.settings = await api("/api/settings", {
       method: "PATCH",
-      body: JSON.stringify({ tabs_per_account: tabs, max_parallel: maxp }),
+      body: JSON.stringify({
+        tabs_per_account: tabs,
+        max_parallel: maxp,
+        remove_watermark: $("#remove-watermark").checked,
+      }),
     });
     toast("并发设置已生效");
     await loadSettings();
@@ -341,26 +346,27 @@ function renderArtifacts() {
       : `<strong>没有符合筛选的产物</strong><p>换个账号或类型试试。</p>`;
   root.innerHTML = filtered
     .map((item) => {
-      const file = item.files?.[0];
-      const isVideo = item.kind === "video" || /\.(mp4|mov)$/i.test(file?.name || "");
+      const file = item.clean_file || item.files?.[0]?.name;
+      const isVideo = item.kind === "video" || /\.(mp4|mov)$/i.test(file || "");
       const media = file
         ? isVideo
-          ? `<video src="${mediaUrl(item.task_id, file.name)}" preload="metadata" muted></video><span class="play">▶</span>`
-          : `<img src="${mediaUrl(item.task_id, file.name)}" alt="" loading="lazy" />`
+          ? `<video src="${mediaUrl(item.task_id, file)}" preload="metadata" muted></video><span class="play">▶</span>`
+          : `<img src="${mediaUrl(item.task_id, file)}" alt="" loading="lazy" />`
         : `<span class="muted">无媒体文件</span>`;
       const conversation = item.conversation_url
         ? `<button class="btn" data-open-conv="${esc(item.conversation_url)}">打开会话</button>`
         : "";
       const download = file
-        ? `<a class="btn" href="${mediaUrl(item.task_id, file.name)}" download="${esc(file.name)}">下载</a>`
+        ? `<a class="btn" href="${mediaUrl(item.task_id, file)}" download="${esc(file)}">下载</a>`
         : "";
       return `
         <article class="artifact">
-          <div class="media" data-preview="${esc(item.task_id)}" data-file="${esc(file?.name || "")}" data-kind="${esc(item.kind || "")}">${media}</div>
+          <div class="media" data-preview="${esc(item.task_id)}" data-file="${esc(file || "")}" data-kind="${esc(item.kind || "")}">${media}</div>
           <div class="artifact-body">
             <div class="prompt">${esc(item.prompt || "(无提示词)")}</div>
             <div class="meta-row">
               <span class="badge ${item.kind === "video" ? "blue" : ""}">${item.kind === "video" ? "视频" : "图片"}</span>
+              ${item.watermark_removed ? '<span class="badge green">已去水印</span>' : ""}
               <span>${esc(item.account || "-")}</span>
               <span>${esc(fmtTime(item.created_at))}</span>
             </div>

@@ -62,3 +62,50 @@ def test_decode_image_accepts_data_url(tmp_path):
     path = _decode_image(f"data:image/png;base64,{data}", tmp_path)
     assert path.suffix == ".png"
     assert path.read_bytes().startswith(b"\x89PNG")
+
+
+def test_watermark_image_removal(tmp_path):
+    cv2 = __import__("pytest").importorskip("cv2")
+    numpy = __import__("pytest").importorskip("numpy")
+    from doubao_web2api.watermark import remove_image_watermark
+
+    source = tmp_path / "source.png"
+    image = numpy.full((300, 400, 3), 255, dtype=numpy.uint8)
+    cv2.putText(
+        image, "AI", (360, 294), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (170, 170, 170), 2
+    )
+    cv2.imwrite(str(source), image)
+
+    target = tmp_path / "clean.png"
+    remove_image_watermark(source, target)
+    cleaned = cv2.imread(str(target))
+    assert cleaned is not None
+    before = cv2.imread(str(source))[260:300, 240:400]
+    after = cleaned[260:300, 240:400]
+    assert float(after.mean()) > float(before.mean())
+
+
+def test_artifact_prefers_clean_file(tmp_path):
+    import json
+
+    from doubao_web2api.artifacts import list_artifacts
+
+    task = tmp_path / "task"
+    task.mkdir()
+    (task / "metadata.json").write_text(
+        json.dumps(
+            {
+                "task_id": "task",
+                "kind": "image",
+                "files": ["image-1.png"],
+                "clean_files": ["image-1-clean.png"],
+                "watermark_removed": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (task / "image-1.png").write_bytes(b"a")
+    (task / "image-1-clean.png").write_bytes(b"b")
+    item = list_artifacts(tmp_path)[0]
+    assert item["clean_file"] == "image-1-clean.png"
+    assert item["watermark_removed"] is True
