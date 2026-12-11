@@ -4,6 +4,8 @@ const state = {
   artifacts: [],
   tasks: [],
   settings: null,
+  filterAccount: "",
+  filterKind: "",
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -218,9 +220,34 @@ async function loadArtifacts() {
 
 function renderArtifacts() {
   const root = $("#artifacts");
-  $("#artifacts-meta").textContent = `${state.artifacts.length} 个产物`;
-  $("#empty").hidden = state.artifacts.length > 0;
-  root.innerHTML = state.artifacts
+  const accounts = [...new Set(state.artifacts.map((item) => item.account).filter(Boolean))].sort();
+  const select = $("#filter-account");
+  const current = state.filterAccount;
+  if (select.dataset.options !== accounts.join("|")) {
+    select.innerHTML =
+      `<option value="">全部账号</option>` +
+      accounts.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join("");
+    select.dataset.options = accounts.join("|");
+    select.value = accounts.includes(current) ? current : "";
+    state.filterAccount = select.value;
+  }
+
+  const filtered = state.artifacts.filter(
+    (item) =>
+      (!state.filterAccount || item.account === state.filterAccount) &&
+      (!state.filterKind || item.kind === state.filterKind)
+  );
+  $("#artifacts-meta").textContent = `${filtered.length} / ${state.artifacts.length} 个产物`;
+  $("#filter-count").textContent =
+    state.filterAccount || state.filterKind
+      ? `筛选：${state.filterAccount || "全部账号"} · ${state.filterKind ? (state.filterKind === "image" ? "图片" : "视频") : "全部类型"}`
+      : "";
+  $("#empty").hidden = filtered.length > 0;
+  $("#empty").innerHTML =
+    state.artifacts.length === 0
+      ? `<strong>还没有产物</strong><p>用 CLI 或 HTTP 接口生成后，会出现在这里。</p>`
+      : `<strong>没有符合筛选的产物</strong><p>换个账号或类型试试。</p>`;
+  root.innerHTML = filtered
     .map((item) => {
       const file = item.files?.[0];
       const isVideo = item.kind === "video" || /\.(mp4|mov)$/i.test(file?.name || "");
@@ -337,6 +364,14 @@ function init() {
     loadAll();
   });
   $("#refresh").addEventListener("click", loadAll);
+  $("#filter-account").addEventListener("change", (event) => {
+    state.filterAccount = event.target.value;
+    renderArtifacts();
+  });
+  $("#filter-kind").addEventListener("change", (event) => {
+    state.filterKind = event.target.value;
+    renderArtifacts();
+  });
   $("#save-settings").addEventListener("click", saveSettings);
   $("#modal-close").addEventListener("click", () => {
     const timer = Number($("#modal").dataset.timer || 0);

@@ -41,6 +41,15 @@
         <h2>产物</h2>
         <span id="artifacts-meta" class="muted"></span>
       </div>
+      <div class="filters">
+        <select id="filter-account"><option value="">全部账号</option></select>
+        <select id="filter-kind">
+          <option value="">全部类型</option>
+          <option value="image">图片</option>
+          <option value="video">视频</option>
+        </select>
+        <span id="filter-count" class="muted"></span>
+      </div>
       <div id="running" class="running"></div>
       <div id="artifacts" class="grid"></div>
       <div id="empty" class="empty" hidden>

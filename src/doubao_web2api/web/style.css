@@ -107,6 +107,13 @@ main { padding: 18px 32px 60px; }
 .btn.danger:hover { background: #fdf1f1; }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 
+.filters { display: flex; align-items: center; gap: 10px; margin: -4px 0 16px; flex-wrap: wrap; }
+.filters select {
+  padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: #fff; color: var(--text); font-size: 13px; outline: none;
+}
+.filters select:focus { border-color: var(--accent); }
+
 .running { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
 .run-item {
   background: var(--card); border: 1px solid var(--line); border-radius: 10px;
