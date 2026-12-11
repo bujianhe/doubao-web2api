@@ -296,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except DoubaoWebError as exc:
+    except (DoubaoWebError, ValueError) as exc:
         print(f"错误: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+ACCOUNT_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
 STATUS_ACTIVE = "active"
 STATUS_NEEDS_LOGIN = "needs_login"
@@ -89,6 +92,8 @@ class AccountStore:
         return self._accounts.get(name)
 
     def ensure(self, name: str) -> Account:
+        if not ACCOUNT_NAME_RE.match(name):
+            raise ValueError("账号名只能包含字母、数字、下划线和中划线，最长 32 位")
         existing = self.get(name)
         if existing is not None:
             existing.profile_path.mkdir(parents=True, exist_ok=True)

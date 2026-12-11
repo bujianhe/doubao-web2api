@@ -198,7 +198,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/accounts/{name}/login", dependencies=[Depends(verify_token)])
     def api_login(name: str) -> dict[str, Any]:
-        return login_manager.start(name).to_dict()
+        try:
+            return login_manager.start(name).to_dict()
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/api/accounts/{name}/login", dependencies=[Depends(verify_token)])
     def api_login_status(name: str) -> dict[str, Any]:

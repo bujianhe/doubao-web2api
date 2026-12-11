@@ -112,14 +112,81 @@ function renderAccounts() {
             <dt>Profile</dt><dd>${esc(account.profile_dir)}</dd>
           </dl>
           <div class="card-actions">
-            <button class="btn primary" data-login="${esc(account.name)}">${account.status === "active" ? "重新登录" : "扫码登录"}</button>
+            <button class="btn primary" data-login="${esc(account.name)}" data-login-state="${esc(login.status)}">${
+              login.status === "waiting"
+                ? "继续扫码"
+                : account.status === "active"
+                ? "重新登录"
+                : "扫码登录"
+            }</button>
           </div>
         </article>`;
     })
-    .join("");
+    .join("") +
+    `<button type="button" class="card add-account" id="add-account">
+       <span class="plus">+</span>
+       <strong>添加账号</strong>
+       <small>新开一个独立 Chrome 实例，扫码登录</small>
+     </button>`;
   root.querySelectorAll("[data-login]").forEach((button) => {
-    button.addEventListener("click", () => startLogin(button.dataset.login));
+    button.addEventListener("click", () => {
+      if (button.dataset.loginState === "waiting") {
+        openLoginModal(button.dataset.login);
+      } else {
+        startLogin(button.dataset.login);
+      }
+    });
   });
+  const addButton = $("#add-account");
+  if (addButton) addButton.addEventListener("click", openAddAccountModal);
+}
+
+function openAddAccountModal() {
+  const existing = new Set(state.accounts.map((account) => account.name));
+  let index = state.accounts.length + 1;
+  let suggestion = `account-${index}`;
+  while (existing.has(suggestion)) suggestion = `account-${++index}`;
+  $("#modal-body").innerHTML = `
+    <div class="add-modal">
+      <h3>添加账号</h3>
+      <p class="muted">会创建一个独立的 Chrome profile，并打开扫码登录。</p>
+      <input id="new-account-name" maxlength="32" value="${esc(suggestion)}" />
+      <p id="add-error" class="form-error" hidden></p>
+      <div class="add-actions">
+        <button class="btn primary" id="create-account">创建并扫码</button>
+      </div>
+    </div>`;
+  $("#modal").hidden = false;
+  const input = $("#new-account-name");
+  input.focus();
+  input.select();
+  $("#create-account").addEventListener("click", createAccount);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") createAccount();
+  });
+}
+
+async function createAccount() {
+  const input = $("#new-account-name");
+  const error = $("#add-error");
+  const name = input.value.trim();
+  if (!/^[A-Za-z0-9_-]{1,32}$/.test(name)) {
+    error.textContent = "账号名只能包含字母、数字、下划线和中划线，最长 32 位";
+    error.hidden = false;
+    return;
+  }
+  if (state.accounts.some((account) => account.name === name)) {
+    error.textContent = "账号名已存在";
+    error.hidden = false;
+    return;
+  }
+  try {
+    await api(`/api/accounts/${encodeURIComponent(name)}/login`, { method: "POST" });
+    openLoginModal(name);
+  } catch (exc) {
+    error.textContent = exc.message;
+    error.hidden = false;
+  }
 }
 
 async function startLogin(name) {
@@ -153,7 +220,10 @@ function openLoginModal(name) {
       if (session.qr && Date.now() - lastQr > 1500) {
         lastQr = Date.now();
         const img = $("#login-qr");
-        if (img) img.src = q(`/api/accounts/${encodeURIComponent(name)}/login/qr?ts=${lastQr}`);
+        if (img) {
+          img.style.display = "";
+          img.src = q(`/api/accounts/${encodeURIComponent(name)}/login/qr?ts=${lastQr}`);
+        }
       }
       if (session.status === "succeeded") {
         clearInterval(timer);
