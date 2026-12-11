@@ -1,0 +1,245 @@
+# doubao-web2api
+
+把豆包网页版的图片/视频生成，封装成本地 HTTP API、CLI 和 Python 库。
+
+不是逆向内部接口，而是用 Playwright 驱动一个真实登录的 Chrome，像人一样操作网页。豆包改版时只需要调整选择器，不会因为协议变化整体失效。
+
+```bash
+pip install -e .
+doubao-web2api login          # 扫码一次
+doubao-web2api serve          # 启动本地 OpenAI 风格接口
+```
+
+## 它能做什么
+
+- 文生图：`POST /v1/images/generations`，OpenAI 兼容
+- 文生视频：`POST /v1/videos/generations` + 轮询
+- 图生视频：支持**首帧 / 尾帧**（上传两张图，第一张首帧、第二张尾帧）
+- CLI：`login` / `status` / `image` / `video` / `serve`
+- Python 库：`generate_image()` / `generate_video()`
+- 登录态持久化，扫码一次可复用数周
+- 每次生成输出一个目录：媒体文件 + `metadata.json`
+
+## 为什么不用现成的逆向项目
+
+| | 逆向内部接口 | 本项目（网页操作） |
+|---|---|---|
+| 原理 | 直接调豆包内部 API | 驱动真实 Chrome 操作页面 |
+| 风控 | 一次 `rate limited` 可能锁账号 | 行为和真人一致 |
+| 改版 | 接口一变就整体失效 | 改选择器即可 |
+| 速度 | 快 | 慢一点，但视频本来就要等 5–10 分钟 |
+
+## 环境要求
+
+- Python 3.10+
+- Google Chrome（或 Chromium）
+- 一个豆包账号
+- macOS / Linux / Windows
+
+## 安装
+
+```bash
+git clone https://github.com/bujianhe/doubao-web2api
+cd doubao-web2api
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+```
+
+如果机器上没有 Chrome，让 Playwright 装一份：
+
+```bash
+playwright install chromium
+```
+
+## 快速开始
+
+### 1. 登录（只需一次）
+
+```bash
+doubao-web2api login
+```
+
+会打开一个可见的 Chrome 窗口。勾选协议、用豆包 App 扫码，登录成功后窗口自动关闭，登录态保存到：
+
+```
+~/.doubao-web2api/profile
+```
+
+检查登录态：
+
+```bash
+doubao-web2api status
+```
+
+### 2. 命令行生成
+
+图片：
+
+```bash
+doubao-web2api image "一只橘猫坐在窗台上，水彩插画风格" --out ./output
+```
+
+视频：
+
+```bash
+doubao-web2api video "程序员深夜在办公室盯着电脑，屏幕光照在脸上，镜头缓慢推进" \
+  --duration 10 --ratio 16:9 --out ./output
+```
+
+首尾帧（图生视频）：
+
+```bash
+doubao-web2api video "从第一张图平滑过渡到第二张图，镜头缓慢推进" \
+  --first-frame ./first.png \
+  --last-frame ./last.png \
+  --out ./output
+```
+
+> 第一张图 = 首帧，第二张图 = 尾帧。只传 `--first-frame` 就是普通的图生视频。
+> 上传图片后豆包会弹「安全确认」，程序会自动点确认。
+
+生成结果：
+
+```
+output/
+└── 20261210-213400-video-a1b2/
+    ├── video.mp4
+    └── metadata.json
+```
+
+### 3. 本地 HTTP 服务
+
+```bash
+doubao-web2api serve --host 127.0.0.1 --port 8787
+```
+
+图片（OpenAI 兼容）：
+
+```bash
+curl http://127.0.0.1:8787/v1/images/generations \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"一只橘猫坐在窗台上，水彩插画风格"}'
+```
+
+返回：
+
+```json
+{
+  "created": 1796900000,
+  "data": [{"url": "http://127.0.0.1:8787/v1/files/<task_id>/image-1.png"}]
+}
+```
+
+视频（异步任务）：
+
+```bash
+curl http://127.0.0.1:8787/v1/videos/generations \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"程序员深夜在办公室","duration":10,"ratio":"16:9"}'
+
+# 返回 {"id": "...", "status": "queued"}
+curl http://127.0.0.1:8787/v1/videos/generations/<id>
+```
+
+首尾帧用 base64 或 data URL：
+
+```bash
+curl http://127.0.0.1:8787/v1/videos/generations \
+  -H 'Content-Type: application/json' \
+  -d "{
+    \"prompt\": \"从第一张图平滑过渡到第二张图\",
+    \"first_frame\": \"$(base64 -i first.png)\",
+    \"last_frame\": \"$(base64 -i last.png)\"
+  }"
+```
+
+`last_frame` 必须和 `first_frame` 一起提交。
+
+### 4. 用 OpenAI Python SDK 直连
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8787/v1", api_key="local")
+result = client.images.generate(
+    model="doubao-image",
+    prompt="一只橘猫坐在窗台上，水彩插画风格",
+    n=1,
+)
+print(result.data[0].url)
+```
+
+### 5. 作为 Python 库
+
+```python
+from doubao_web2api import Settings, generate_video
+
+settings = Settings.from_env()
+result = generate_video(
+    settings,
+    "从第一张图平滑过渡到第二张图",
+    first_frame="first.png",
+    last_frame="last.png",
+)
+print(result.video)
+```
+
+## HTTP 接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/health` | 健康检查 |
+| GET | `/v1/models` | 模型列表 |
+| POST | `/v1/images/generations` | 生成图片（同步，最长 300 秒） |
+| POST | `/v1/videos/generations` | 创建视频任务（异步） |
+| GET | `/v1/videos/generations` | 最近任务列表 |
+| GET | `/v1/videos/generations/{id}` | 查询任务状态与结果 |
+| GET | `/v1/files/{task_id}/{filename}` | 下载产物 |
+
+设置 `DOUBAO_WEB2API_TOKEN` 后，所有 `/v1/*` 接口都要带：
+
+```
+Authorization: Bearer <token>
+```
+
+## 环境变量
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `DOUBAO_PROFILE` | `~/.doubao-web2api/profile` | Chrome 用户目录，保存登录态 |
+| `DOUBAO_OUTPUT` | `./output` | 产物根目录 |
+| `DOUBAO_MODE` | `offscreen` | `headed` / `offscreen` / `headless` |
+| `DOUBAO_CHROME` | 自动探测 | Chrome 可执行文件路径 |
+| `DOUBAO_TIMEOUT` | `900` | 单次生成超时（秒） |
+| `DOUBAO_POLL_INTERVAL` | `2` | 轮询间隔（秒） |
+| `DOUBAO_WEB2API_TOKEN` | 空 | 本地接口鉴权 Token |
+| `DOUBAO_WEB2API_HOST` | `127.0.0.1` | 监听地址 |
+| `DOUBAO_WEB2API_PORT` | `8787` | 监听端口 |
+
+## 已知限制
+
+- **水印**：豆包生成的图片和视频带「豆包 AI 生成」水印，本项目不做去除。
+- **首尾帧**：上传两张图时，第一张按首帧、第二张按尾帧处理；只传一张就是图生视频。`last_frame` 不能单独使用。
+- **安全确认**：上传图片后豆包会弹出素材授权确认，程序会自动点「确认」。
+- **额度**：消耗豆包账号的每日免费额度，具体次数以豆包页面为准。
+- **耗时**：视频约 5–10 分钟，图片约 30 秒。
+- **人机验证**：偶发会弹图片选择类验证。程序会抛 `VerificationRequired`，用 `--mode headed` 手动过一次即可。
+- **并发**：同一时间只跑一个生成任务，避免浏览器会话和风控冲突。
+- **登录态**：二维码会过期；`login` 命令会等待最多 5 分钟。
+
+## 风险提示
+
+本项目通过浏览器自动化操作豆包网页版，可能违反豆包的用户协议，账号存在被限制的风险。请只用自己的账号、控制频率，并自行承担使用后果。本项目与字节跳动/豆包官方无关。
+
+## Roadmap
+
+- [ ] 图生视频（上传本地图片）
+- [ ] 多图批量生成
+- [ ] 任务取消
+- [ ] 生成结果自动裁掉水印区域（可选）
+- [ ] Docker 镜像（需要挂载 Chrome）
+
+## License
+
+MIT

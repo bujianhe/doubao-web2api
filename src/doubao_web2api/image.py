@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from playwright.sync_api import Page
+
+from .browser import browser_context
+from .chat import (
+    body_text,
+    ensure_logged_in,
+    ensure_no_captcha,
+    ensure_ready,
+    open_chat,
+    select_skill,
+    send_message,
+    start_new_chat,
+)
+from .config import Settings
+from .download import download, new_task_id, write_metadata
+from .errors import GenerationTimeout
+from .messages import raise_for_reported_failure
+
+Progress = Callable[[str], None]
+
+COLLECT_IMAGES_JS = """() => Array.from(document.querySelectorAll('img'))
+  .map(el => el.currentSrc || el.src)
+  .filter(u => u && u.includes('rc_gen_image'))"""
+
+
+@dataclass
+class ImageResult:
+    task_id: str
+    directory: Path
+    images: list[Path]
+    source_urls: list[str]
+    metadata: dict
+
+
+def _noop(_: str) -> None:
+    return None
+
+
+def dedupe_image_urls(urls: list[str]) -> list[str]:
+    """Doubao exposes a thumbnail and a full-size URL for the same image.
+
+    The two variants can live on different CDN hosts, so the de-dupe key is the
+    image path (``/rc_gen_image/<hash>.png``), not the whole URL.
+    """
+    chosen: dict[str, str] = {}
+    for url in urls:
+        match = re.search(r"/rc_gen_image/([^~?]+)", url)
+        key = match.group(1) if match else url.split("~tplv")[0]
+        current = chosen.get(key)
+        if current is None or ("cgen" in url and "cgen" not in current):
+            chosen[key] = url
+    return list(chosen.values())
+
+
+def _collect_image_urls(page: Page) -> list[str]:
+    try:
+        return page.evaluate(COLLECT_IMAGES_JS)
+    except Exception:
+        return []
+
+
+def _wait_for_images(page: Page, settings: Settings, timeout: float) -> list[str]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        ensure_ready(page)
+        urls = _collect_image_urls(page)
+        if urls:
+            page.wait_for_timeout(1500)
+            return dedupe_image_urls(_collect_image_urls(page) or urls)
+        raise_for_reported_failure(body_text(page), kind="图片")
+        page.wait_for_timeout(settings.poll_interval * 1000)
+    raise GenerationTimeout("等待图片生成超时")
+
+
+def generate_image(
+    settings: Settings,
+    prompt: str,
+    *,
+    size: str | None = None,
+    task_id: str | None = None,
+    on_progress: Progress | None = None,
+    mode: str | None = None,
+) -> ImageResult:
+    settings.prepare()
+    progress = on_progress or _noop
+    task_id = task_id or new_task_id("image")
+    out_dir = settings.task_dir(task_id)
+
+    with browser_context(settings, mode=mode) as context:
+        page = context.pages[0] if context.pages else context.new_page()
+
+        progress("打开豆包")
+        open_chat(page)
+        ensure_logged_in(page)
+        ensure_no_captcha(page)
+
+        progress("选择图片生成")
+        start_new_chat(page)
+        select_skill(page, "图片生成")
+
+        text = f"{prompt}，{size}" if size else prompt
+        progress("发送提示词")
+        send_message(page, text)
+
+        progress("生成中")
+        urls = _wait_for_images(page, settings, timeout=settings.timeout)
+
+        progress("下载图片")
+        files: list[Path] = []
+        for index, url in enumerate(urls, start=1):
+            target = download(context, url, out_dir / f"image-{index}.png")
+            files.append(target)
+
+        metadata = {
+            "task_id": task_id,
+            "kind": "image",
+            "provider": "doubao-web",
+            "prompt": prompt,
+            "size": size,
+            "files": [path.name for path in files],
+            "source_urls": urls,
+            "watermark": True,
+            "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        }
+        write_metadata(out_dir, metadata)
+        return ImageResult(task_id, out_dir, files, urls, metadata)
