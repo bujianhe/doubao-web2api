@@ -94,22 +94,7 @@ curl -fsSL https://raw.githubusercontent.com/bujianhe/doubao-web2api/main/script
 
 脚本会 clone、建 venv、安装依赖；没有 Chrome 时自动装 Playwright Chromium。默认带 `watermark` 依赖，可以 `EXTRAS= bash install.sh` 关闭。
 
-### 方式三：Docker
-
-```bash
-docker compose up -d --build
-```
-
-或：
-
-```bash
-docker build -t doubao-web2api .
-docker run --rm -p 8787:8787 -v doubao-data:/data doubao-web2api
-```
-
-> Docker 里没有桌面，首次扫码登录不方便。建议先在桌面环境完成 `doubao-web2api login`，再把同一个 `DOUBAO_HOME` 挂进容器；或者用 VNC/X11 运行登录。容器内默认 `headless`。
-
-### 方式四：Release wheel
+### 方式三：Release wheel
 
 打 tag 后 GitHub Actions 会自动构建 wheel/sdist，并附到 Release：
 
@@ -382,7 +367,7 @@ curl http://127.0.0.1:8787/v1/videos/generations \
 - **支持自动签到领积分吗？** 豆包网页版没有签到/积分入口；免费额度按天自动刷新，本项目不做签到。
 - **支持思考强度吗？** 图片/视频生成没有这个参数；本项目也未封装文本聊天接口。
 - **能选择模型吗？** 可以，见上面的模型表；需要订阅的模型会明确报错，不会静默降级。
-- **一定要 Docker 吗？** 不需要，pip/venv 或一键脚本即可；Docker 适合部署到服务器。
+- **需要 Docker 吗？** 不需要，pip/venv 或一键脚本即可。本项目暂不提供 Docker 镜像。
 
 ## 环境变量
 
@@ -422,10 +407,10 @@ curl http://127.0.0.1:8787/v1/videos/generations \
 
 ## Roadmap
 
-- [ ] 图生视频（上传本地图片）
 - [ ] 多图批量生成
 - [ ] 任务取消
-- [ ] Docker 镜像（需要挂载 Chrome）
+- [ ] 更高质量的去水印后端（LaMa）
+- [ ] 文本聊天接口（思考强度）
 
 ## 关键词
 
