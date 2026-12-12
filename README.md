@@ -1,29 +1,48 @@
 # doubao-web2api
 
-把豆包网页版的图片/视频生成，封装成本地 HTTP API、CLI 和 Python 库。
+**把豆包网页版变成你的本地 API：图片、视频、首尾帧、号池、并发、去水印，全部走网页免费额度。**
+
+[![CI](https://github.com/bujianhe/doubao-web2api/actions/workflows/ci.yml/badge.svg)](https://github.com/bujianhe/doubao-web2api/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 
 不是逆向内部接口，而是用 Playwright 驱动一个真实登录的 Chrome，像人一样操作网页。豆包改版时只需要调整选择器，不会因为协议变化整体失效。
 
 ```bash
+git clone https://github.com/bujianhe/doubao-web2api
+cd doubao-web2api
 pip install -e .
 doubao-web2api login          # 扫码一次
-doubao-web2api serve          # 启动本地 OpenAI 风格接口
+doubao-web2api serve          # 启动本地接口 + 管理界面
+# 打开 http://127.0.0.1:8787/ui/
 ```
 
-## 它能做什么
+需要去水印时再装：`pip install -e ".[watermark]"`
 
-- 文生图：`POST /v1/images/generations`，OpenAI 兼容
-- 文生视频：`POST /v1/videos/generations` + 轮询
-- 图生视频：支持**首帧 / 尾帧**（上传两张图，第一张首帧、第二张尾帧）
-- CLI：`login` / `status` / `image` / `video` / `serve`
-- Python 库：`generate_image()` / `generate_video()`
-- 多账号：每个账号独立 Chrome profile，支持手动指定或自动选择
-- 同账号并行：一个 Chrome、多个 tab，`tabs_per_account` 默认 2（1 = 串行）
-- 全局并发可配：`max_parallel` 默认按「账号数 × tabs」自动计算
-- 登录态持久化，扫码一次可复用数周
-- 本地管理界面：账号、产物、并发设置
-- 可选去水印：图片和视频下载后可自动处理（尽力去除，非无损）
-- 每次生成输出一个目录：媒体文件 + `metadata.json`（含豆包会话链接）
+## 亮点
+
+| 亮点 | 说明 |
+|---|---|
+| 🆓 **免费额度** | 不买 API，直接用豆包账号的每日免费额度；额度用完由号池切换 |
+| 🌐 **网页 → HTTP / CLI** | OpenAI 兼容生图接口 + 异步视频任务 + CLI + Python 库，换 `base_url` 就能接 |
+| 👥 **号池** | 多账号独立 Chrome profile；自动选可用账号、额度冷却、登录失效隔离 |
+| ⚡ **并发** | 同账号多 tab（默认 2）+ 跨账号并行，`tabs_per_account` / `max_parallel` 可配 |
+| 🎬 **首尾帧** | 图生视频：第一张首帧、第二张尾帧 |
+| 🧹 **去水印** | 图片/视频下载后可选去除豆包水印（尽力去除，非无损） |
+| 🖥️ **管理界面** | 账号扫码、产物预览/下载、跳转豆包会话、筛选、并发设置 |
+| 🔐 **登录持久** | 扫码一次，重启电脑后登录态仍在（始终用 Playwright 打开同一 profile） |
+| 🧩 **会话可追溯** | 每个产物保存 prompt、账号、豆包会话 URL，点一下回到原对话 |
+| 🛠️ **稳定路线** | 操作真实页面而不是逆向内部协议，改版只需改选择器 |
+
+> “免费”指使用豆包网页版的每日免费额度，不是无限免费；多账号自动化和去水印请自行评估风控与合规风险。
+
+## 界面
+
+| 账号与号池 | 产物与会话 |
+|---|---|
+| ![账号与号池](docs/ui-accounts.png) | ![产物与会话](docs/ui-artifacts.png) |
+
+![并发与去水印设置](docs/ui-settings.png)
 
 ## 为什么不用现成的逆向项目
 
