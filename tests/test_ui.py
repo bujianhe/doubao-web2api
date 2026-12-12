@@ -34,6 +34,9 @@ def test_api_smoke(tmp_path):
         assert patched["tabs_per_account"] == 1
         assert patched["max_parallel"] == 1
         assert client.get("/api/artifacts").json()["data"] == []
+        models = client.get("/v1/models").json()["data"]
+        assert any(item["id"] == "seedance-2.0-fast" for item in models)
+        assert any(item["id"] == "seedream-5.5" for item in models)
         assert client.get("/").status_code == 200
 
 

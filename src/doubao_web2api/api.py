@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from .artifacts import delete_artifact, list_artifacts
 from .config import Settings, save_settings
 from .login_manager import LoginManager
+from .models import IMAGE_MODELS, VIDEO_MODELS
 from .tasks import TaskManager
 
 
@@ -87,7 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="doubao-web2api",
         description="Local OpenAI-style API for Doubao web image and video generation",
-        version="0.5.0",
+        version="0.6.0",
         lifespan=lifespan,
     )
     app.add_middleware(
@@ -129,13 +130,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/v1/models", dependencies=[Depends(verify_token)])
     def models() -> dict[str, Any]:
-        return {
-            "object": "list",
-            "data": [
-                {"id": "seedance-2.0-mini", "object": "model", "owned_by": "doubao-web"},
-                {"id": "doubao-image", "object": "model", "owned_by": "doubao-web"},
-            ],
-        }
+        data = []
+        for model_id in VIDEO_MODELS:
+            data.append({"id": model_id, "object": "model", "owned_by": "doubao-web", "type": "video"})
+        for model_id in IMAGE_MODELS:
+            data.append({"id": model_id, "object": "model", "owned_by": "doubao-web", "type": "image"})
+        return {"object": "list", "data": data}
 
     @app.post("/v1/images/generations", dependencies=[Depends(verify_token)])
     async def create_image(req: ImageRequest, request: Request) -> dict[str, Any]:
@@ -145,6 +145,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 req.prompt,
                 {
                     "size": req.size,
+                    "model": req.model,
                     "remove_watermark": req.remove_watermark
                     if req.remove_watermark is not None
                     else settings.remove_watermark,

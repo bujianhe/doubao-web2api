@@ -4,13 +4,24 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "doubao-web2api"
-version = "0.5.0"
+version = "0.6.0"
 description = "Local OpenAI-style HTTP API, CLI and Python library for Doubao web image and video generation"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 authors = [{ name = "doubao-web2api contributors" }]
-keywords = ["doubao", "seedance", "image-generation", "video-generation", "playwright"]
+keywords = [
+    "doubao2api",
+    "doubao-web2api",
+    "doubao",
+    "豆包",
+    "seedance",
+    "seedream",
+    "image-generation",
+    "video-generation",
+    "watermark-removal",
+    "playwright",
+]
 dependencies = [
     "playwright>=1.45",
     "fastapi>=0.110",

@@ -217,6 +217,7 @@ def cmd_image(args: argparse.Namespace) -> int:
     store = AccountStore(settings.home)
     params = {
         "size": args.size,
+        "model": args.model,
         "remove_watermark": args.remove_watermark
         if args.remove_watermark is not None
         else settings.remove_watermark,
@@ -288,6 +289,7 @@ def build_parser() -> argparse.ArgumentParser:
     image.add_argument("prompt")
     image.add_argument("--account", help="指定账号；不传则自动选择")
     image.add_argument("--size", help="尺寸描述，如 1024x1024")
+    image.add_argument("--model", default="doubao-image", help="图片模型，如 seedream-5.5")
     image.add_argument(
         "--remove-watermark",
         action=argparse.BooleanOptionalAction,

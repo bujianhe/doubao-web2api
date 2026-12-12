@@ -9,6 +9,7 @@ from .errors import (
     GenerationFailed,
     GenerationTimeout,
     LoginRequired,
+    ModelUnavailable,
     QuotaExceeded,
     VerificationRequired,
 )
@@ -21,6 +22,7 @@ __all__ = [
     "AccountStore",
     "DoubaoWebError",
     "LoginRequired",
+    "ModelUnavailable",
     "QuotaExceeded",
     "GenerationFailed",
     "GenerationTimeout",

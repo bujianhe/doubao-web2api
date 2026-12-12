@@ -109,3 +109,12 @@ def test_artifact_prefers_clean_file(tmp_path):
     item = list_artifacts(tmp_path)[0]
     assert item["clean_file"] == "image-1-clean.png"
     assert item["watermark_removed"] is True
+
+
+def test_model_label_mapping():
+    from doubao_web2api.models import IMAGE_MODELS, VIDEO_MODELS, resolve_label
+
+    assert resolve_label(VIDEO_MODELS, "seedance-2.0-fast", "Seedance 2.0 Mini") == "Seedance 2.0 Fast"
+    assert resolve_label(VIDEO_MODELS, "Seedance 2.5", "Seedance 2.0 Mini") == "Seedance 2.5"
+    assert resolve_label(IMAGE_MODELS, "doubao-image", "Seedream 5.5") == "Seedream 5.5"
+    assert resolve_label(IMAGE_MODELS, "seedream-5.0-flash", "Seedream 5.5") == "Seedream 5.0 Flash"

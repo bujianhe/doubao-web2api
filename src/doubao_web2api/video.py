@@ -15,6 +15,7 @@ from .chat import (
     ensure_no_captcha,
     ensure_ready,
     open_chat,
+    select_model,
     scroll_to_bottom,
     select_skill,
     send_message,
@@ -25,6 +26,7 @@ from .config import Settings
 from .download import download, new_task_id, write_metadata
 from .errors import GenerationTimeout
 from .messages import is_video_confirmation, is_video_done, raise_for_reported_failure
+from .models import VIDEO_MODELS, resolve_label
 from .urls import is_video_media_url, pick_video_url
 from .watermark import remove_video_watermark
 
@@ -192,6 +194,9 @@ def _generate_video_on_page(
     progress("选择视频生成")
     start_new_chat(page)
     select_skill(page, "视频生成")
+    model_label = resolve_label(VIDEO_MODELS, model, "Seedance 2.0 Mini")
+    progress(f"模型 {model_label}")
+    select_model(page, model_label, "Seedance")
 
     if frames:
         progress("上传首尾帧")
@@ -240,7 +245,7 @@ def _generate_video_on_page(
         "provider": "doubao-web",
         "account": account,
         "prompt": prompt,
-        "model": model,
+        "model": model_label,
         "duration": duration,
         "ratio": ratio,
         "file": target.name,

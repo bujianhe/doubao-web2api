@@ -25,6 +25,10 @@ class VerificationRequired(DoubaoWebError):
     """Doubao showed a human verification challenge (captcha)."""
 
 
+class ModelUnavailable(DoubaoWebError):
+    """The requested model needs a subscription or is not offered."""
+
+
 class AccountUnavailable(DoubaoWebError):
     """The requested account is cooling down, logged out, or missing."""
 

@@ -5,7 +5,7 @@ from typing import Callable
 
 from playwright.sync_api import Locator, Page
 
-from .errors import GenerationTimeout, LoginRequired, VerificationRequired
+from .errors import GenerationTimeout, LoginRequired, ModelUnavailable, VerificationRequired
 
 CHAT_URL = "https://www.doubao.com/chat/"
 CAPTCHA_MARKERS = (
@@ -201,3 +201,70 @@ def refresh_qr_if_expired(page: Page) -> bool:
         except Exception:
             continue
     return False
+
+
+def has_paywall(page: Page) -> bool:
+    for frame in page.frames:
+        try:
+            if frame.get_by_text("豆包订阅", exact=False).count() > 0:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _close_paywall(page: Page) -> None:
+    selectors = ('[aria-label="关闭"]', '[aria-label*="关闭"]', '[class*="close"]')
+    for frame in [page, *page.frames]:
+        for selector in selectors:
+            try:
+                locator = frame.locator(selector).first
+                if locator.count() and locator.is_visible():
+                    locator.click(force=True, timeout=2000)
+                    page.wait_for_timeout(600)
+                    if not has_paywall(page):
+                        return
+            except Exception:
+                continue
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(600)
+    if has_paywall(page):
+        size = page.viewport_size or {"width": 1440, "height": 900}
+        page.mouse.click(size["width"] * 0.685, size["height"] * 0.13)
+        page.wait_for_timeout(500)
+    if has_paywall(page):
+        for frame in page.frames:
+            try:
+                frame.evaluate("() => window.close()")
+            except Exception:
+                pass
+
+
+def select_model(page: Page, label: str, current_prefix: str) -> None:
+    """Open the composer model chip and choose a model by visible label."""
+    text = body_text(page)
+    if label in text:
+        return  # already selected
+    chip = page.get_by_text(current_prefix, exact=False).last
+    if not chip.count():
+        raise ModelUnavailable(f"没有找到模型选择入口: {label}")
+    chip.click(timeout=5000)
+    page.wait_for_timeout(900)
+    if has_paywall(page):
+        _close_paywall(page)
+        raise ModelUnavailable(f"{label} 需要开通豆包订阅")
+    option = page.get_by_text(label, exact=True).first
+    if not option.count():
+        raise ModelUnavailable(f"模型不可用: {label}")
+    option.click(timeout=4000)
+    page.wait_for_timeout(1800)
+    text = body_text(page)
+    if has_paywall(page) or ("开通" in text and "额度" in text):
+        _close_paywall(page)
+        raise ModelUnavailable(f"{label} 需要开通豆包订阅")
+    if label not in text:
+        page.wait_for_timeout(1000)
+        if has_paywall(page):
+            _close_paywall(page)
+            raise ModelUnavailable(f"{label} 需要开通豆包订阅")
+        raise ModelUnavailable(f"模型切换失败: {label}")

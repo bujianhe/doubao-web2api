@@ -15,6 +15,7 @@ from .chat import (
     ensure_no_captcha,
     ensure_ready,
     open_chat,
+    select_model,
     select_skill,
     send_message,
     start_new_chat,
@@ -23,6 +24,7 @@ from .config import Settings
 from .download import download, new_task_id, write_metadata
 from .errors import GenerationTimeout
 from .messages import raise_for_reported_failure
+from .models import IMAGE_MODELS, resolve_label
 from .watermark import remove_image_watermark
 
 Progress = Callable[[str], None]
@@ -89,6 +91,7 @@ def _generate_image_on_page(
     prompt: str,
     *,
     size: str | None,
+    model: str,
     remove_watermark: bool,
     account: str | None,
     task_id: str,
@@ -103,6 +106,9 @@ def _generate_image_on_page(
     progress("选择图片生成")
     start_new_chat(page)
     select_skill(page, "图片生成")
+    model_label = resolve_label(IMAGE_MODELS, model, "Seedream 5.5")
+    progress(f"模型 {model_label}")
+    select_model(page, model_label, "Seedream")
 
     text = f"{prompt}，{size}" if size else prompt
     progress("发送提示词")
@@ -132,6 +138,7 @@ def _generate_image_on_page(
         "provider": "doubao-web",
         "account": account,
         "prompt": prompt,
+        "model": model_label,
         "size": size,
         "files": [path.name for path in files],
         "clean_files": [path.name for path in clean_files],
@@ -151,6 +158,7 @@ def generate_image(
     prompt: str,
     *,
     size: str | None = None,
+    model: str = "doubao-image",
     remove_watermark: bool = False,
     account: str | None = None,
     task_id: str | None = None,
@@ -164,6 +172,7 @@ def generate_image(
     out_dir = settings.task_dir(task_id)
     kwargs = dict(
         size=size,
+        model=model,
         remove_watermark=remove_watermark,
         account=account,
         task_id=task_id,

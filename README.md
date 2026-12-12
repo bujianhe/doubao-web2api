@@ -8,6 +8,8 @@
 
 不是逆向内部接口，而是用 Playwright 驱动一个真实登录的 Chrome，像人一样操作网页。豆包改版时只需要调整选择器，不会因为协议变化整体失效。
 
+> 搜索别名：**doubao2api** / **doubao 2api** / **豆包2api** / **doubao-web2api** / 豆包网页版 API / 免费豆包 API
+
 ```bash
 git clone https://github.com/bujianhe/doubao-web2api
 cd doubao-web2api
@@ -62,6 +64,8 @@ doubao-web2api serve          # 启动本地接口 + 管理界面
 
 ## 安装
 
+### 方式一：pip / venv
+
 ```bash
 git clone https://github.com/bujianhe/doubao-web2api
 cd doubao-web2api
@@ -70,10 +74,47 @@ source .venv/bin/activate
 pip install -e .
 ```
 
+需要去水印再加：
+
+```bash
+pip install -e ".[watermark]"
+```
+
 如果机器上没有 Chrome，让 Playwright 装一份：
 
 ```bash
 playwright install chromium
+```
+
+### 方式二：一键脚本
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bujianhe/doubao-web2api/main/scripts/install.sh | bash
+```
+
+脚本会 clone、建 venv、安装依赖；没有 Chrome 时自动装 Playwright Chromium。默认带 `watermark` 依赖，可以 `EXTRAS= bash install.sh` 关闭。
+
+### 方式三：Docker
+
+```bash
+docker compose up -d --build
+```
+
+或：
+
+```bash
+docker build -t doubao-web2api .
+docker run --rm -p 8787:8787 -v doubao-data:/data doubao-web2api
+```
+
+> Docker 里没有桌面，首次扫码登录不方便。建议先在桌面环境完成 `doubao-web2api login`，再把同一个 `DOUBAO_HOME` 挂进容器；或者用 VNC/X11 运行登录。容器内默认 `headless`。
+
+### 方式四：Release wheel
+
+打 tag 后 GitHub Actions 会自动构建 wheel/sdist，并附到 Release：
+
+```bash
+pip install https://github.com/bujianhe/doubao-web2api/releases/download/v0.6.0/doubao_web2api-0.6.0-py3-none-any.whl
 ```
 
 ## 快速开始
@@ -315,6 +356,34 @@ print(result.video)
 Authorization: Bearer <token>
 ```
 
+### 模型选择
+
+请求体里的 `model` 会映射到豆包页面上的模型选择器：
+
+| 类型 | 模型 ID | 页面标签 | 说明 |
+|---|---|---|---|
+| 视频 | `seedance-2.0-mini` | Seedance 2.0 Mini | 默认，日常生成 |
+| 视频 | `seedance-2.0-fast` | Seedance 2.0 Fast | 快速出片 |
+| 视频 | `seedance-2.0` / `seedance-2.5` / `seedance-2.5-flash` | 同名 | 可能需要订阅，未开通会抛 `ModelUnavailable` |
+| 图片 | `doubao-image` / `seedream-5.5` | Seedream 5.5 | 默认 |
+| 图片 | `seedream-5.0-flash` | Seedream 5.0 Flash | 实测可切换 |
+| 图片 | `seedream-5.0-pro` / `seedream-4.5` / `seedream-4.0` | 同名 | 以豆包页面为准 |
+
+```bash
+curl http://127.0.0.1:8787/v1/videos/generations \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"程序员深夜在办公室","model":"seedance-2.0-fast"}'
+```
+
+> 图片/视频生成没有「思考强度」参数；深度思考是文本聊天能力，当前项目未封装 chat。
+
+## 常见问题
+
+- **支持自动签到领积分吗？** 豆包网页版没有签到/积分入口；免费额度按天自动刷新，本项目不做签到。
+- **支持思考强度吗？** 图片/视频生成没有这个参数；本项目也未封装文本聊天接口。
+- **能选择模型吗？** 可以，见上面的模型表；需要订阅的模型会明确报错，不会静默降级。
+- **一定要 Docker 吗？** 不需要，pip/venv 或一键脚本即可；Docker 适合部署到服务器。
+
 ## 环境变量
 
 | 变量 | 默认值 | 说明 |
@@ -345,7 +414,7 @@ Authorization: Bearer <token>
 - **并发模型**：每个账号一个常驻 Chrome，同账号任务各开一个 tab；`tabs_per_account=1` 即串行。并行会同时占用更多内存，也更容易触发风控。
 - **多账号风控**：多账号自动化比单账号更容易触发风控，建议控制账号数量和频率。
 - **不要用普通 Chrome 打开自动化 profile**：Playwright 的 Cookie 加密方式和普通 Chrome 不一致，混用会导致登录态失效。所有自动化（登录、生成）都必须通过本项目启动的 Playwright 浏览器。
-- **登录态**：二维码会过期；`login` 命令会等待最多 5 分钟。
+- **登录态**：二维码会过期；`login` 命令会等待最多 10 分钟，并自动刷新二维码。
 
 ## 风险提示
 
@@ -357,6 +426,10 @@ Authorization: Bearer <token>
 - [ ] 多图批量生成
 - [ ] 任务取消
 - [ ] Docker 镜像（需要挂载 Chrome）
+
+## 关键词
+
+`doubao2api` · `doubao 2api` · `doubao-web2api` · `豆包2api` · `豆包网页版 API` · `豆包逆向` · `免费豆包 API` · `Seedance API` · `Seedream API` · `豆包去水印` · `豆包号池` · `豆包并发` · `豆包首尾帧`
 
 ## License
 
