@@ -26,7 +26,7 @@ class ImageRequest(BaseModel):
     n: int = Field(default=1, ge=1, le=1)
     size: str | None = None
     response_format: str = "url"
-    remove_watermark: bool = False
+    remove_watermark: bool | None = None
     account: str | None = Field(default=None, description="指定账号，不传则自动选择")
 
 
@@ -43,7 +43,7 @@ class VideoRequest(BaseModel):
     ratio: str = "16:9"
     first_frame: str | None = Field(default=None, description="首帧图片，base64 或 data URL")
     last_frame: str | None = Field(default=None, description="尾帧图片，base64 或 data URL")
-    remove_watermark: bool = False
+    remove_watermark: bool | None = None
     account: str | None = Field(default=None, description="指定账号，不传则自动选择")
 
 
@@ -145,7 +145,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 req.prompt,
                 {
                     "size": req.size,
-                    "remove_watermark": req.remove_watermark or settings.remove_watermark,
+                    "remove_watermark": req.remove_watermark
+                    if req.remove_watermark is not None
+                    else settings.remove_watermark,
                 },
                 account=req.account,
             )
@@ -171,7 +173,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "duration": req.duration,
             "ratio": req.ratio,
             "model": req.model,
-            "remove_watermark": req.remove_watermark or settings.remove_watermark,
+            "remove_watermark": req.remove_watermark
+            if req.remove_watermark is not None
+            else settings.remove_watermark,
         }
         upload_dir = settings.output_dir / "_inputs"
         if req.first_frame:
