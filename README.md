@@ -8,19 +8,6 @@
 
 不是逆向内部接口，而是用 Playwright 驱动一个真实登录的 Chrome，像人一样操作网页。豆包改版时只需要调整选择器，不会因为协议变化整体失效。
 
-> 搜索别名：**doubao2api** / **doubao 2api** / **豆包2api** / **doubao-web2api** / 豆包网页版 API / 免费豆包 API
-
-```bash
-git clone https://github.com/bujianhe/doubao-web2api
-cd doubao-web2api
-pip install -e .
-doubao-web2api login          # 扫码一次
-doubao-web2api serve          # 启动本地接口 + 管理界面
-# 打开 http://127.0.0.1:8787/ui/
-```
-
-需要去水印时再装：`pip install -e ".[watermark]"`
-
 ## 亮点
 
 | 亮点 | 说明 |
@@ -414,7 +401,7 @@ curl http://127.0.0.1:8787/v1/videos/generations \
 
 ## 关键词
 
-`doubao2api` · `doubao 2api` · `doubao-web2api` · `豆包2api` · `豆包网页版 API` · `豆包逆向` · `免费豆包 API` · `Seedance API` · `Seedream API` · `豆包去水印` · `豆包号池` · `豆包并发` · `豆包首尾帧`
+**搜索别名：** `doubao2api` · `doubao 2api` · `doubao-web2api` · `豆包2api` · `豆包网页版 API` · `豆包逆向` · `免费豆包 API` · `Seedance API` · `Seedream API` · `豆包去水印` · `豆包号池` · `豆包并发` · `豆包首尾帧`
 
 ## License
 
