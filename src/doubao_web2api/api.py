@@ -88,7 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="doubao-web2api",
         description="Local OpenAI-style API for Doubao web image and video generation",
-        version="0.6.0",
+        version="0.7.0",
         lifespan=lifespan,
     )
     app.add_middleware(

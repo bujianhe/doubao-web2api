@@ -86,7 +86,7 @@ curl -fsSL https://raw.githubusercontent.com/bujianhe/doubao-web2api/main/script
 打 tag 后 GitHub Actions 会自动构建 wheel/sdist，并附到 Release：
 
 ```bash
-pip install https://github.com/bujianhe/doubao-web2api/releases/download/v0.6.0/doubao_web2api-0.6.0-py3-none-any.whl
+pip install https://github.com/bujianhe/doubao-web2api/releases/download/v0.7.0/doubao_web2api-0.7.0-py3-none-any.whl
 ```
 
 ## 快速开始
@@ -280,7 +280,53 @@ HTTP 请求体加 `"remove_watermark": true`；管理界面「设置」里也有
 - 视频处理需要 `ffmpeg`，10 秒 720p 约 2–3 秒（M 系列 Mac）
 - 请只处理你有权使用的内容，并遵守豆包的使用条款
 
-### 6. 用 OpenAI Python SDK 直连
+### 6. MCP Server
+
+```bash
+pip install -e ".[mcp]"
+doubao-web2api mcp
+```
+
+Claude Desktop / Cursor 配置（路径换成你的项目）：
+
+```json
+{
+  "mcpServers": {
+    "doubao-web2api": {
+      "command": "/Users/you/doubao-web2api/.venv/bin/doubao-web2api",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+工具：
+
+- `list_accounts`
+- `generate_image`（同步等待结果）
+- `generate_video`（返回 task_id，配合 `get_task` / `wait_for_task`）
+- `list_tasks` / `list_artifacts`
+- `remove_watermark_file`
+
+> MCP 走 stdio，日志会写到 stderr；不要把普通 print 混进 stdout。
+
+### 7. 自诊断
+
+```bash
+doubao-web2api doctor
+doubao-web2api doctor --no-live
+```
+
+会检查：
+
+- Python / Chrome / ffmpeg / OpenCV
+- 账号注册表和登录态
+- 视频生成入口、图片生成入口、模型选择器、文件上传入口
+- 输出目录和去水印模板
+
+> 实时检查会启动一次无头浏览器；先停止 `serve`，避免同一个 profile 被占用。
+
+### 8. 用 OpenAI Python SDK 直连
 
 ```python
 from openai import OpenAI
@@ -294,7 +340,7 @@ result = client.images.generate(
 print(result.data[0].url)
 ```
 
-### 7. 作为 Python 库
+### 9. 作为 Python 库
 
 ```python
 from doubao_web2api import Settings, generate_video
@@ -374,6 +420,18 @@ curl http://127.0.0.1:8787/v1/videos/generations \
 | `DOUBAO_WEB2API_TOKEN` | 空 | 本地接口鉴权 Token |
 | `DOUBAO_WEB2API_HOST` | `127.0.0.1` | 监听地址 |
 | `DOUBAO_WEB2API_PORT` | `8787` | 监听端口 |
+
+## 任务持久化
+
+任务历史保存在：
+
+```
+~/.doubao-web2api/tasks.sqlite3
+```
+
+- 服务重启后，已完成任务仍在 `/api/tasks` 和产物页里
+- 重启时处于 `running` 的任务会标记为 `Interrupted`
+- 重启时处于 `queued` 的任务会重新入队
 
 ## 已知限制
 

@@ -3,8 +3,6 @@ from __future__ import annotations
 import queue
 import threading
 import time
-from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from .accounts import Account, AccountStore, next_midnight
@@ -14,46 +12,9 @@ from .download import new_task_id
 from .errors import AccountUnavailable, DoubaoWebError, LoginRequired, QuotaExceeded
 from .image import generate_image
 from .limiters import Limiter
+from .task_model import Task
+from .task_store import TaskStore
 from .video import generate_video
-
-
-@dataclass
-class Task:
-    id: str
-    kind: str
-    prompt: str
-    params: dict[str, Any] = field(default_factory=dict)
-    account: str | None = None
-    actual_account: str | None = None
-    tried: set[str] = field(default_factory=set)
-    status: str = "queued"
-    progress: str | None = None
-    directory: Path | None = None
-    files: list[str] = field(default_factory=list)
-    clean_files: list[str] = field(default_factory=list)
-    source_urls: list[str] = field(default_factory=list)
-    error: str | None = None
-    error_type: str | None = None
-    created_at: float = field(default_factory=time.time)
-    finished_at: float | None = None
-    done: threading.Event = field(default_factory=threading.Event, repr=False)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "object": f"{self.kind}.generation",
-            "status": self.status,
-            "progress": self.progress,
-            "prompt": self.prompt,
-            "account": self.actual_account or self.account,
-            "requested_account": self.account,
-            "created_at": self.created_at,
-            "finished_at": self.finished_at,
-            "files": self.files,
-            "clean_files": self.clean_files,
-            "error": self.error,
-            "error_type": self.error_type,
-        }
 
 
 class TaskManager:
@@ -69,6 +30,7 @@ class TaskManager:
         if not self.store.list():
             self.store.ensure("default")
         self.pool = BrowserPool(settings)
+        self.task_store = TaskStore(settings.home / "tasks.sqlite3")
         self.tabs_per_account = max(1, int(settings.tabs_per_account))
         accounts = self.store.list()
         self.max_parallel = settings.max_parallel or max(
@@ -86,6 +48,21 @@ class TaskManager:
             threading.Thread(target=self._run, name=f"doubao-worker-{index}", daemon=True)
             for index in range(worker_count)
         ]
+        self._recover_tasks()
+
+    def _recover_tasks(self) -> None:
+        """Load history; fail interrupted tasks and requeue pending ones."""
+        for task in self.task_store.load_all():
+            if task.status == "running":
+                task.status = "failed"
+                task.error = "服务重启，任务中断"
+                task.error_type = "Interrupted"
+                task.finished_at = time.time()
+                task.done.set()
+                self.task_store.save(task)
+            elif task.status == "queued":
+                self._queue.put(task.id)
+            self._tasks[task.id] = task
 
     def start(self) -> None:
         for thread in self._threads:
@@ -95,7 +72,8 @@ class TaskManager:
     def stop(self) -> None:
         self._stop.set()
         for thread in self._threads:
-            thread.join(timeout=5)
+            if thread.is_alive():
+                thread.join(timeout=5)
         self.pool.stop_all()
 
     def submit(
@@ -121,6 +99,7 @@ class TaskManager:
         )
         with self._lock:
             self._tasks[task.id] = task
+        self.task_store.save(task)
         self._queue.put(task.id)
         return task
 
@@ -141,7 +120,9 @@ class TaskManager:
         return task
 
     def _progress(self, task: Task, message: str) -> None:
-        task.progress = message
+        if task.progress != message:
+            task.progress = message
+            self.task_store.save(task)
 
     def _account_sem(self, name: str) -> Limiter:
         with self._sems_guard:
@@ -215,6 +196,7 @@ class TaskManager:
         task.error_type = error_type
         task.finished_at = time.time()
         task.done.set()
+        self.task_store.save(task)
 
     def _retry(self, task: Task, account_name: str, exc: Exception) -> None:
         task.tried.add(account_name)
@@ -223,6 +205,7 @@ class TaskManager:
             return
         task.status = "queued"
         task.progress = f"账号 {account_name} 不可用，切换账号"
+        self.task_store.save(task)
         self._queue.put(task.id)
         time.sleep(1)
 
@@ -260,6 +243,7 @@ class TaskManager:
             task.status = "running"
             task.actual_account = account.name
             task.progress = "开始"
+            self.task_store.save(task)
             settings = self.settings.with_profile(account.profile_path)
             extra = {"remove_watermark": self.settings.remove_watermark}
             extra.update(task.params)
@@ -299,6 +283,7 @@ class TaskManager:
             task.progress = "完成"
             task.finished_at = time.time()
             task.done.set()
+            self.task_store.save(task)
         except QuotaExceeded as exc:
             self.store.mark_cooldown(account.name, next_midnight())
             self._retry(task, account.name, exc)

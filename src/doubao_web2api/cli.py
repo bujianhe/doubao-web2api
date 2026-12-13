@@ -240,6 +240,22 @@ def cmd_image(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    from .doctor import format_checks, run_doctor
+
+    settings = _settings(args)
+    checks = run_doctor(settings, account=args.account, live=not args.no_live)
+    print(format_checks(checks))
+    return 1 if any(check.status == "fail" for check in checks) else 0
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from .mcp_server import run_mcp
+
+    run_mcp(_settings(args))
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     settings = _settings(args)
     settings.host = args.host
@@ -300,6 +316,19 @@ def build_parser() -> argparse.ArgumentParser:
     image.add_argument("--profile", help="直接指定 Chrome profile（单账号模式）")
     image.add_argument("--mode", choices=["headed", "offscreen", "headless"])
     image.set_defaults(func=cmd_image)
+
+    doctor = sub.add_parser("doctor", help="检查环境、登录态和页面选择器")
+    doctor.add_argument("--account", help="指定账号；不传则检查第一个")
+    doctor.add_argument("--no-live", action="store_true", help="跳过浏览器检查")
+    doctor.add_argument("--out", help="输出目录")
+    doctor.add_argument("--profile", help="Chrome profile 目录")
+    doctor.set_defaults(func=cmd_doctor)
+
+    mcp = sub.add_parser("mcp", help="以 MCP stdio server 运行")
+    mcp.add_argument("--out", help="输出目录")
+    mcp.add_argument("--profile", help="Chrome profile 目录")
+    mcp.add_argument("--mode", choices=["headed", "offscreen", "headless"])
+    mcp.set_defaults(func=cmd_mcp)
 
     serve = sub.add_parser("serve", help="启动本地 HTTP 服务")
     serve.add_argument("--host", default="127.0.0.1")
